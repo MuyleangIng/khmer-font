@@ -108,6 +108,8 @@ func (c *winChild) Close() error {
 	return c.out.Close()
 }
 
+func (c *winChild) Hangup() { c.Close() }
+
 func rawTerminal() (restore func(), err error) {
 	in, out := windows.Handle(os.Stdin.Fd()), windows.Handle(os.Stdout.Fd())
 	var inMode, outMode uint32

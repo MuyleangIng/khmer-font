@@ -70,6 +70,12 @@ func (c unixChild) Wait() (int, error) {
 	return 0, nil
 }
 
+// Hangup tells the programs inside that their window closed, as a terminal does.
+func (c unixChild) Hangup() {
+	syscall.Kill(-c.cmd.Process.Pid, syscall.SIGHUP)
+	c.File.Close()
+}
+
 func rawTerminal() (restore func(), err error) {
 	in := int(os.Stdin.Fd())
 	old, err := term.MakeRaw(in)
@@ -93,12 +99,20 @@ func movedBehind(err error) bool {
 func watchSize(changed func()) (stop func()) {
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, syscall.SIGWINCH)
+	t := time.NewTicker(200 * time.Millisecond) // the signal does not reach us when hidden
+	done := make(chan struct{})
 	go func() {
-		for range c {
+		for {
+			select {
+			case <-c:
+			case <-t.C:
+			case <-done:
+				return
+			}
 			changed()
 		}
 	}()
-	return func() { signal.Stop(c) }
+	return func() { signal.Stop(c); t.Stop(); close(done) }
 }
 
 func readClipboard() (string, error) {

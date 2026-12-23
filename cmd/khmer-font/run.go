@@ -29,7 +29,9 @@ type child interface {
 	Resize(cols, rows int) error
 	Wait() (code int, err error) // returns when the program ends
 	Close() error
+	Hangup()
 	busy() bool // a shell inside runs a program
+	program() string
 }
 
 // windowSize waits a moment for programs that open a terminal first and size it later.
@@ -63,6 +65,7 @@ func run(args []string) (int, error) {
 	if widths == "" {
 		widths = consoleWidths()
 	}
+	place := newFront()
 	inner, err := startChild(args, cols, rows)
 	if err != nil {
 		return 1, err
@@ -94,7 +97,7 @@ func run(args []string) (int, error) {
 	})
 	defer stop()
 
-	place := newFront()
+	place.begin()
 	marks := promptMarks(os.Getenv)
 	busy := true
 	check := func(prompt bool) {
@@ -103,7 +106,7 @@ func run(args []string) (int, error) {
 			return
 		}
 		busy = now
-		place.show(busy)
+		place.show(busy, inner.program)
 		if marks {
 			mu.Lock()
 			os.Stdout.WriteString(promptMark(busy))
@@ -126,6 +129,7 @@ func run(args []string) (int, error) {
 				inner.Write(data)
 			}
 			if err != nil && !movedBehind(err) {
+				inner.Hangup() // the window is gone
 				return
 			}
 		}

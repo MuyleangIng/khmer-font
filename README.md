@@ -85,7 +85,7 @@ cause that question. It still comes when something else is running, so no work i
 
 | Terminal | How |
 | --- | --- |
-| macOS Terminal | setup adds khmer-font to the programs it may close without asking |
+| macOS Terminal | setup adds khmer-font to the programs it may close without asking. A small helper shows Terminal the name of the program that really runs, for the question and the title |
 | GNOME Terminal, Xfce Terminal, Konsole | khmer-font steps behind your shell while you are at the prompt |
 | kitty, Ghostty | khmer-font tells them when your shell waits at the prompt |
 | WezTerm | add `'khmer-font'` to `skip_close_confirmation_for_processes_named` in its config |

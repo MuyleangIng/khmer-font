@@ -13,7 +13,7 @@ import (
 // Terminal asks before it closes a window in which programs run, and khmer-font always
 // runs. Each Terminal profile has a list of programs that may be closed without asking
 // (Settings > Profiles > Shell). We add khmer-font and the user's shell there. Terminal
-// still asks when anything else is running.
+// still asks when anything else is running, see guard_darwin.go.
 const addQuiet = `on run argv
 	set shellName to item 1 of argv
 	set changed to {}

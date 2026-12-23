@@ -53,6 +53,9 @@ func dispatch(args []string) (int, error) {
 		return run(rest)
 	case "start":
 		return start(rest)
+	case "guard": // see guard_darwin.go
+		runGuard(rest)
+		return 0, nil
 	case "widths": // used by consoleWidths
 		printWidths()
 		return 0, nil

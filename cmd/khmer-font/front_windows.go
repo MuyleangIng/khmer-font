@@ -5,6 +5,10 @@ type front struct{}
 
 func newFront() *front { return &front{} }
 
-func (*front) show(bool) {}
+func (*front) begin() {}
+
+func (*front) show(bool, func() string) {}
+
+func (c *winChild) program() string { return "" }
 
 func (c *winChild) busy() bool { return false }
