@@ -8,8 +8,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"khmer-font/internal/khmer"
+	"khmer-font/internal/screen"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -18,10 +22,10 @@ import (
 func TestChangePath(t *testing.T) {
 	for _, old := range []string{"", `C:\a`, `C:\a;%USERPROFILE%\b;`} {
 		on := changePath(old, `C:\k`, true)
-		if !strings.HasSuffix(on, `C:\k`) || changePath(on, `c:\K`, true) != on {
+		if !strings.Contains(on, `C:\k`) || changePath(on, `c:\K`, true) != on {
 			t.Errorf("%q became %q", old, on)
 		}
-		if off := changePath(on, `C:\k`, false); strings.TrimRight(off, ";") != strings.TrimRight(old, ";") {
+		if off := changePath(on, `C:\k`, false); off != old {
 			t.Errorf("%q came back as %q", old, off)
 		}
 	}
@@ -118,18 +122,47 @@ func TestClipboard(t *testing.T) {
 	}
 }
 
-// measure prints how far the Windows console moves the cursor for each text.
+// measure lets the console count some Khmer and compares it with our own count.
 func measure() {
-	out := windows.Handle(os.Stdout.Fd())
-	for _, text := range []string{"ក", "កា", "កិ", "កេ", "កោ", "ក្រ", "ខ្មែរ", "ស្ត្រី", "កះ", "កំ", "ក៉"} {
-		fmt.Print("\r" + text)
-		var info windows.ConsoleScreenBufferInfo
-		windows.GetConsoleScreenBufferInfo(out, &info)
-		fmt.Printf("\r\n%+q=%d;\r\n", text, info.CursorPosition.X)
+	rule := measureWidths(windows.Handle(os.Stdout.Fd()))
+	fmt.Printf("rule=%s;", rule)
+	for _, text := range []string{"កា", "កិ", "ក្រ", "ខ្មែរ", "ស្ត្រី", "កះ", "ក\u200b"} {
+		s := screen.New(80, 5, rule)
+		var ours string
+		s.Reply = func(a string) { ours = a }
+		s.Write([]byte(text + "\x1b[6n"))
+		fmt.Printf("%+q:%s=\\x1b[1;%dR;", text, strings.Trim(fmt.Sprintf("%+q", ours), `"`), cursorAfter(windows.Handle(os.Stdout.Fd()), text)+1)
 	}
 }
 
 func TestMeasureKhmer(t *testing.T) {
 	drawn, _ := session(t, nil, "measure")
-	t.Logf("widths in this Windows console: %q", drawn)
+	t.Logf("%q", drawn)
+	text := strings.Join(strings.Fields(khmer.Decode(drawn)), "")
+	if !strings.Contains(text, "rule=") {
+		t.Fatal("nothing was measured")
+	}
+	found := regexp.MustCompile(`\\x1b\[1;(\d+)R=\\x1b\[1;(\d+)R`).FindAllStringSubmatch(text, -1)
+	if len(found) < 5 {
+		t.Errorf("only %d results", len(found))
+	}
+	for _, m := range found {
+		if m[1] != m[2] {
+			t.Errorf("we count to column %s, Windows to %s", m[1], m[2])
+		}
+	}
+}
+
+func TestWidthsAreRemembered(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("KHMER_FONT_TEST", "converter")
+	first := consoleWidths()
+	if first != "windows" && first != "linux" && first != "mac" {
+		t.Fatalf("rule %q", first)
+	}
+	files, _ := filepath.Glob(filepath.Join(dataDir(""), "widths-*"))
+	if len(files) != 1 || string(read(t, files[0])) != first {
+		t.Errorf("not remembered: %v", files)
+	}
+	t.Log("rule on this computer:", first)
 }

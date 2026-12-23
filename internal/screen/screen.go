@@ -63,10 +63,10 @@ type Screen struct {
 	sstyle   Style
 	sVisible bool
 
-	markWidth bool // spacing vowels count as one column (Linux)
+	widths string // which Khmer signs take a column: "mac" none, "linux" vowels, "windows" all
 }
 
-// New makes a screen. widths is "mac", "linux" or "" for this computer's rule.
+// New makes a screen. widths is "mac", "linux", "windows" or "" for this computer's rule.
 func New(cols, rows int, widths string) *Screen {
 	if widths == "" {
 		widths = "linux"
@@ -74,7 +74,7 @@ func New(cols, rows int, widths string) *Screen {
 			widths = "mac"
 		}
 	}
-	s := &Screen{cols: cols, height: rows, wrap: true, cursorOn: true, sVisible: true, sx: -1, sy: -1, markWidth: widths == "linux"}
+	s := &Screen{cols: cols, height: rows, wrap: true, cursorOn: true, sVisible: true, sx: -1, sy: -1, widths: widths}
 	s.Reply = func(string) {}
 	s.main, s.alt = newGrid(cols, rows), newGrid(cols, rows)
 	s.grid = &s.main
@@ -214,8 +214,8 @@ func (s *Screen) Invalidate() {
 	s.sstyle = Style{}
 }
 
-// widths does not depend on the language of the computer, like most terminals.
-var widths = &runewidth.Condition{StrictEmojiNeutral: true}
+// others does not depend on the language of the computer, like most terminals.
+var others = &runewidth.Condition{StrictEmojiNeutral: true}
 
 func (s *Screen) runeWidth(r rune) int {
 	if khmer.Is(r) {
@@ -223,7 +223,7 @@ func (s *Screen) runeWidth(r rune) int {
 			return 1
 		}
 		spacing := r == 0x17B6 || r >= 0x17BE && r <= 0x17C5 || r == 0x17C7 || r == 0x17C8
-		if s.markWidth && spacing {
+		if s.widths == "windows" || s.widths == "linux" && spacing {
 			return 1
 		}
 		return 0
@@ -231,7 +231,7 @@ func (s *Screen) runeWidth(r rune) int {
 	if r < 0x300 {
 		return 1
 	}
-	return widths.RuneWidth(r)
+	return others.RuneWidth(r)
 }
 
 func (s *Screen) print(r rune) {

@@ -44,7 +44,7 @@ func TestBorderStaysAligned(t *testing.T) {
 }
 
 func TestLongTextWrapsAtLetterGroups(t *testing.T) {
-	for _, widths := range []string{"mac", "linux"} {
+	for _, widths := range []string{"mac", "linux", "windows"} {
 		s := New(20, 10, widths)
 		text := strings.Repeat("ការអភិវឌ្ឍស្ត្រី", 6)
 		s.Write([]byte(text))
@@ -173,5 +173,13 @@ func TestEditedLineAtTheBottom(t *testing.T) {
 	rows, x, y := s.picture()
 	if len(rows) != 5 || y != 4 || isBlank(rows[y].cells[x-1]) {
 		t.Errorf("cursor at %d,%d of %d rows", x, y, len(rows))
+	}
+}
+
+func TestWindowsCountsEverySign(t *testing.T) {
+	s := New(40, 4, "windows")
+	s.Write([]byte("ខ្មែរ x\x1b[1;7HY"))
+	if got := screenText(s); s.x != 7 || got != "ខ្មែរ Y" {
+		t.Errorf("cursor %d, text %q", s.x, got)
 	}
 }

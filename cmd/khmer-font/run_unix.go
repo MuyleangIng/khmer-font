@@ -112,3 +112,7 @@ func writeClipboard(text string) (err error) {
 	}
 	return err
 }
+
+func consoleWidths() string { return "" } // the system decides, see screen.New
+
+func printWidths() {}

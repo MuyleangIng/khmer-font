@@ -43,6 +43,10 @@ func run(args []string) (int, error) {
 	if len(args) == 0 {
 		args = shell()
 	}
+	widths := os.Getenv("KHMER_FONT_WIDTHS")
+	if widths == "" {
+		widths = consoleWidths()
+	}
 	inner, err := startChild(args, cols, rows)
 	if err != nil {
 		return 1, err
@@ -55,7 +59,7 @@ func run(args []string) (int, error) {
 	defer restore()
 
 	var mu sync.Mutex
-	s := screen.New(cols, rows, os.Getenv("KHMER_FONT_WIDTHS"))
+	s := screen.New(cols, rows, widths)
 	s.Reply = func(answer string) { go inner.Write([]byte(answer)) }
 	fmt.Print(strings.Repeat("\n", rows-1) + "\x1b[H") // start on an empty screen, keep the old one in scrollback
 

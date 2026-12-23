@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 	"unicode/utf16"
@@ -236,4 +239,88 @@ func writeClipboard(s string) error {
 		return err
 	}
 	return nil
+}
+
+// Windows versions count Khmer signs differently, and every program inside sees that count.
+// So we measure it once per Windows version: a hidden console runs "khmer-font widths".
+func consoleWidths() string {
+	v := windows.RtlGetVersion()
+	home, _ := os.UserHomeDir()
+	file := filepath.Join(dataDir(home), fmt.Sprintf("widths-%d", v.BuildNumber))
+	if data, err := os.ReadFile(file); err == nil {
+		return string(data)
+	}
+	rule := askConsole()
+	if rule == "" {
+		return "windows"
+	}
+	if os.MkdirAll(filepath.Dir(file), 0o755) == nil {
+		os.WriteFile(file, []byte(rule), 0o644)
+	}
+	return rule
+}
+
+var answer = regexp.MustCompile(`widths=(\w+);`)
+
+func askConsole() string {
+	self, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	c, err := startChild([]string{self, "widths"}, 80, 25)
+	if err != nil {
+		return ""
+	}
+	defer c.Close()
+	go c.Wait()
+	found := make(chan string, 1)
+	go func() {
+		var all []byte
+		buf := make([]byte, 4096)
+		for {
+			n, err := c.Read(buf)
+			all = append(all, buf[:n]...)
+			if bytes.Contains(buf[:n], []byte("\x1b[c")) { // some versions wait for this answer
+				c.Write([]byte("\x1b[?62c"))
+			}
+			if m := answer.FindSubmatch(all); m != nil {
+				found <- string(m[1])
+				return
+			}
+			if err != nil {
+				found <- ""
+				return
+			}
+		}
+	}()
+	select {
+	case rule := <-found:
+		return rule
+	case <-time.After(4 * time.Second):
+		return ""
+	}
+}
+
+func printWidths() {
+	fmt.Printf("widths=%s;", measureWidths(windows.Handle(os.Stdout.Fd())))
+}
+
+func measureWidths(out windows.Handle) string {
+	windows.SetConsoleOutputCP(65001)
+	switch {
+	case cursorAfter(out, "កិ") > 1:
+		return "windows" // every sign takes a column
+	case cursorAfter(out, "កា") > 1:
+		return "linux"
+	}
+	return "mac"
+}
+
+// cursorAfter prints text at the start of the line and returns the cursor column.
+func cursorAfter(out windows.Handle, text string) int {
+	fmt.Print("\r" + text)
+	var info windows.ConsoleScreenBufferInfo
+	windows.GetConsoleScreenBufferInfo(out, &info)
+	fmt.Print("\r        \r")
+	return int(info.CursorPosition.X)
 }

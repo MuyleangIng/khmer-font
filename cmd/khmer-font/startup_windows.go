@@ -265,7 +265,10 @@ func changePath(old, dir string, add bool) string {
 		if old == "" {
 			return dir
 		}
-		return strings.TrimRight(old, ";") + ";" + dir
+		if strings.HasSuffix(old, ";") { // keep the ending, so removing gives back the same text
+			return old + dir + ";"
+		}
+		return old + ";" + dir
 	}
 	return strings.Join(parts, ";")
 }

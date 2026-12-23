@@ -50,6 +50,9 @@ func dispatch(args []string) (int, error) {
 		return run(rest)
 	case "start":
 		return start(rest)
+	case "widths": // used by consoleWidths
+		printWidths()
+		return 0, nil
 	case "decode":
 		return 0, decode()
 	case "copy":
