@@ -47,6 +47,7 @@ No administrator rights are needed. The download is checked before it runs.
 | `khmer-font run [command]` | join Khmer in this window only |
 | `khmer-font copy` | repair Khmer text you copied with the mouse |
 | `khmer-font status` | show your choices |
+| `khmer-font report` | what to send us when something is wrong; it sends nothing itself |
 | `khmer-font update` | get the newest version |
 | `khmer-font uninstall` | remove everything |
 

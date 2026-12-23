@@ -65,7 +65,7 @@ func TestInstallUpdateUninstall(t *testing.T) {
 	r, b := a.files(defaultFont, false)
 	must(t, writeAll(map[string][]byte{r: font, b: font}))
 	a.On = true
-	must(t, a.setup(false))
+	must(t, a.setup(false, readyText))
 	key, err := registry.OpenKey(registry.CURRENT_USER, fontKey, registry.QUERY_VALUE)
 	must(t, err)
 	defer key.Close()

@@ -22,6 +22,8 @@ type config struct {
 	On   bool   `json:"on"`            // start in every new window
 }
 
+const readyText = "khmer-font is ready"
+
 const defaultFont = "Kantumruy Pro"
 
 type app struct {
@@ -351,8 +353,9 @@ func (a *app) installProgram() error {
 	return replaceProgram(a.program(), data)
 }
 
-// setup installs everything. With ask unset it keeps earlier choices.
-func (a *app) setup(ask bool) error {
+// setup installs everything. With ask unset it keeps earlier choices. ready is the message
+// at the end.
+func (a *app) setup(ask bool, ready string) error {
 	first := !a.installed()
 	if first {
 		a.On = startsAlready(a.home)
@@ -392,7 +395,7 @@ func (a *app) setup(ask bool) error {
 	if err := a.autostart(a.On); err != nil {
 		return err
 	}
-	showRestart(fmt.Sprintf("khmer-font is ready: %s, size %s", a.Font, a.Size))
+	showRestart(fmt.Sprintf("%s: %s, size %s", ready, a.Font, a.Size))
 	return nil
 }
 
@@ -427,14 +430,14 @@ func (a *app) uninstall(ask bool) error {
 	if err := os.RemoveAll(a.dir); err != nil {
 		return err
 	}
-	done("khmer-font is removed. Open a new terminal window.")
+	showRemoved()
 	return nil
 }
 
 // home is the menu shown when no command is given.
 func (a *app) homeMenu() error {
 	if !a.installed() {
-		return a.setup(true)
+		return a.setup(true, readyText)
 	}
 	auto := "Turn on in every new window"
 	if a.On {

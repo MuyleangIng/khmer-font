@@ -35,7 +35,7 @@ func tempApp(t *testing.T) *app {
 		r, b := a.files(name, false)
 		must(t, writeAll(map[string][]byte{r: font, b: font}))
 	}
-	must(t, a.setup(false))
+	must(t, a.setup(false, readyText))
 	return a
 }
 
@@ -126,7 +126,7 @@ func TestUpdate(t *testing.T) {
 	}
 	list = "version 9.9\n" + sum + "  " + programFile() + "\n"
 	must(t, a.update())
-	if !bytes.Equal(program, read(t, a.program())) || string(read(t, filepath.Join(a.home, "ran"))) != "setup --keep\n" {
+	if !bytes.Equal(program, read(t, a.program())) || string(read(t, filepath.Join(a.home, "ran"))) != "setup --updated\n" {
 		t.Error("the new version was not installed and started")
 	}
 	t.Setenv("KHMER_FONT_DOWNLOADS", "http://example.com")

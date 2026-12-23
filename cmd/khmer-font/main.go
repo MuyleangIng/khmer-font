@@ -24,6 +24,7 @@ const usage = `khmer-font: joined Khmer in your terminal
   khmer-font run [command]    join Khmer in this window only
   khmer-font copy             repair Khmer text you copied with the mouse
   khmer-font status           show your choices
+  khmer-font report           get help: what to send when something is wrong
   khmer-font update           get the newest version
   khmer-font uninstall        remove everything
 `
@@ -33,7 +34,7 @@ const insideKey = "KHMER_FONT_ACTIVE"
 func main() {
 	code, err := dispatch(os.Args[1:])
 	if err != nil && !errors.Is(err, errStopped) {
-		fmt.Fprintln(os.Stderr, "khmer-font:", err)
+		fmt.Fprintf(os.Stderr, "\n✗ %v\n  Need help? Type: khmer-font report\n\n", err)
 		code = max(code, 1)
 	}
 	os.Exit(code)
@@ -72,7 +73,11 @@ func dispatch(args []string) (int, error) {
 	case "":
 		return 0, a.homeMenu()
 	case "setup":
-		return 0, a.setup(text != "--keep")
+		ready := readyText
+		if text == "--updated" {
+			ready = "khmer-font is updated to " + version
+		}
+		return 0, a.setup(text == "", ready)
 	case "uninstall", "reset":
 		return 0, a.uninstall(text != "--yes")
 	case "update":
@@ -80,16 +85,18 @@ func dispatch(args []string) (int, error) {
 	case "status":
 		a.status()
 		return 0, nil
+	case "report":
+		a.report()
+		return 0, nil
 	case "preview", "show":
 		a.preview(text)
 		return 0, nil
 	case "font", "search", "add", "size", "on", "off":
 	default:
-		fmt.Fprint(os.Stderr, usage)
-		return 2, nil
+		return 2, fmt.Errorf("there is no command %q. See all commands with: khmer-font help", command)
 	}
 	if !a.installed() {
-		if err := a.setup(false); err != nil {
+		if err := a.setup(false, readyText); err != nil {
 			return 1, err
 		}
 	}

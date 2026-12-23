@@ -103,7 +103,7 @@ func (a *app) update() error {
 	if err := replaceProgram(a.program(), data); err != nil {
 		return err
 	}
-	next := exec.Command(a.program(), "setup", "--keep")
+	next := exec.Command(a.program(), "setup", "--updated")
 	next.Stdin, next.Stdout, next.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return next.Run()
 }

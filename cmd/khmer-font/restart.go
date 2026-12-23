@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -81,15 +82,58 @@ func done(text string) { fmt.Println(paint("1;32", "✓") + " " + text) }
 // showRestart is the last thing a user sees after a change that needs a restart.
 func showRestart(change string) {
 	g := detect(os.Getenv, runtime.GOOS)
+	showSteps(change, g, append(g.steps, "Check it with: "+paint("1;36", "khmer-font preview")))
+	if g.extra != "" {
+		fmt.Printf("  %s\n\n", paint("2", g.extra))
+	}
+	fmt.Printf("  Change font or size   %s\n  Something is wrong?   %s\n  Remove everything     %s\n\n",
+		paint("1;36", "khmer-font"), paint("1;36", "khmer-font report"), paint("1;36", "khmer-font uninstall"))
+}
+
+// showRemoved is the last thing a user sees after uninstalling.
+func showRemoved() {
+	g := detect(os.Getenv, runtime.GOOS)
+	if os.Getenv("SSH_CONNECTION") != "" {
+		g = guide{"this connection", []string{"Type exit to leave this server.", "Connect to it again."}, ""}
+	}
+	showSteps("khmer-font is removed: the program, its fonts and its settings", g, g.steps)
+	fmt.Printf("  Until then this window can show boxes instead of Khmer.\n  Tell us what went wrong: %s\n\n", issues)
+}
+
+func showSteps(change string, g guide, steps []string) {
 	fmt.Println()
 	done(paint("1", change))
 	fmt.Printf("\n%s %s\n", paint("1;30;43", " LAST STEP "), paint("1;33", "Restart "+g.name))
 	fmt.Printf("%s\n\n", joined("សូមបិទកម្មវិធីនេះទាំងស្រុង រួចបើកវាឡើងវិញ"))
-	for i, step := range append(g.steps, "Check it with: "+paint("1;36", "khmer-font preview")) {
+	for i, step := range steps {
 		fmt.Printf("  %s  %s\n", paint("1;33", fmt.Sprint(i+1)), step)
 	}
-	if g.extra != "" {
-		fmt.Printf("\n  %s\n", paint("2", g.extra))
+	fmt.Println()
+}
+
+const issues = "https://github.com/MuyleangIng/khmer-font/issues"
+
+// report prints what we need to know about a problem. It sends nothing and holds no names,
+// folders or text of the user.
+func (a *app) report() {
+	name := func(path string) string { return filepath.Base(filepath.ToSlash(path)) }
+	shellName := name(os.Getenv("SHELL"))
+	if runtime.GOOS == "windows" {
+		shellName = name(shell()[0])
 	}
-	fmt.Printf("\n  Change font or size   %s\n  Remove everything     %s\n\n", paint("1;36", "khmer-font"), paint("1;36", "khmer-font uninstall"))
+	widths := consoleWidths()
+	if widths == "" {
+		widths = "normal"
+	}
+	source := "Google Fonts"
+	fontName := a.Font
+	if a.Own {
+		source, fontName = "own file", "(own font)"
+	}
+	fmt.Printf("Copy the lines below into a new report. Nothing is sent by itself.\n%s/new\n\n", issues)
+	fmt.Printf("version:   %s\nsystem:    %s %s\nterminal:  %s\nshell:     %s\nfont:      %s, %s, %s\ninstalled: %t\nautomatic: %t\nin here:   %t\nwidths:    %s\ntest:      ",
+		version, runtime.GOOS, runtime.GOARCH, detect(os.Getenv, runtime.GOOS).name, shellName, fontName, source, a.Size,
+		a.installed(), a.On, os.Getenv(insideKey) != "", widths)
+	fmt.Println(joined("ខ្មែរ ស្ត្រី ភ្នំពេញ") + " |")
+	fmt.Println("\nPlease add a screenshot, and tell us what you typed and what you expected.")
 }
