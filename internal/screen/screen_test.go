@@ -191,3 +191,52 @@ func TestWindowsHidesSeparators(t *testing.T) {
 		t.Errorf("cursor %d, text %q", s.x, got)
 	}
 }
+
+// A false negative only costs a layout. A false positive loses a wrap.
+func TestFitsRowAgainstLayout(t *testing.T) {
+	for _, mode := range []string{"mac", "linux", "windows"} {
+		for _, text := range []string{
+			"abcការ  │ ខ្មែរ | ស្ត្រី", "ខ្មែរ<200b>ការ\u200bឃ",
+			"៘៘ស្រុក  │១២៣", "x界ក្ក្ក្ក្ក ក\u200dា",
+			"ខ្មែរស្ត្រី\x1b[1;2Hឃ", "abc    ខ្មែរ\x1b[1;4Hការ",
+		} {
+			for cols := 3; cols <= 24; cols++ {
+				s := New(cols, 3, mode)
+				s.editing = true // keep overflowing prefixes for comparison
+				s.Write([]byte(text))
+				for _, row := range s.rows {
+					_, at := s.layout(row)
+					for end, pos := range at {
+						if fitsRow(row, end) && pos > cols {
+							t.Fatalf("%s %q: prefix %d reaches %d in %d columns", mode, text, end, pos, cols)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestWrapAtRightEdge(t *testing.T) {
+	for _, mode := range []string{"mac", "linux", "windows"} {
+		s := New(4, 3, mode)
+		s.Write([]byte("abឃ")) // ឃ fills two columns
+		if s.y != 0 || show(s, 0) != "abឃ~" {
+			t.Errorf("%s: exact fit moved to next line", mode)
+		}
+		s = New(4, 3, mode)
+		s.Write([]byte("abcឃ"))
+		if s.y != 1 || show(s, 0) != "abc" || show(s, 1) != "ឃ~" {
+			t.Errorf("%s: pending wrap split a wide letter", mode)
+		}
+		s = New(4, 3, mode)
+		s.Write([]byte("abcក"))
+		s.Write([]byte("ា"))
+		// A spacing vowel can occupy the next program row. The terminal
+		// must still show the joined group on the second visual row.
+		rows, _, _ := s.picture()
+		if !isBlank(rows[0].cells[3]) || khmer.Decode(rows[1].cells[0].text) != "កា" || !khmer.Inside(rows[1].cells[1].text) {
+			t.Errorf("%s: split write produced %q / %q", mode, show(s, 0), show(s, 1))
+		}
+	}
+}

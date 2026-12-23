@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 //go:embed pieces.txt
@@ -25,6 +26,7 @@ type piece struct {
 
 var (
 	pieces = map[string]piece{}
+	extra  = map[rune]int{}
 	origin []string // piece number -> its letter group, empty for later columns
 )
 
@@ -34,12 +36,28 @@ func init() {
 		i := strings.IndexByte(line, '\t')
 		group, cols := line[:i], int(line[i+1]-'0')
 		pieces[group] = piece{next, cols}
+		// Charge any width beyond one column per rune to the first rune.
+		if excess := cols - utf8.RuneCountInString(group); excess > 0 {
+			r, _ := utf8.DecodeRuneInString(group)
+			extra[r] = max(extra[r], excess)
+		}
 		origin = append(origin, group)
 		for c := 1; c < cols; c++ {
 			origin = append(origin, "")
 		}
 		next += rune(cols)
 	}
+}
+
+// MaxColumns gives a conservative width for text in a Khmer run.
+// Summing over individual runes also covers reordered groups, dropped
+// separators and unknown groups split into shorter pieces.
+func MaxColumns(text string) int {
+	n := 0
+	for _, r := range text {
+		n += 1 + extra[r]
+	}
+	return n
 }
 
 // Is reports whether r is a Khmer character.

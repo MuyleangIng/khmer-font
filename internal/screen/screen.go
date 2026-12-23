@@ -386,6 +386,22 @@ func (g *grid) split(y, x int) {
 	}
 }
 
+// fitsRow proves that a prefix fits without shaping it. Every cell already
+// has one column reserved. Gaps and borders can restore that alignment but
+// never add more than the extra width of the preceding Khmer runs.
+func fitsRow(row []Cell, end int) bool {
+	spare := len(row) - end
+	for _, c := range row[:end] {
+		if startsWithKhmer(c.text) {
+			spare -= khmer.MaxColumns(c.text) - 1
+			if spare < 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // wrapByLook moves the last letter group to the next line when joined Khmer needs more
 // room than the program thinks. Only for plain output: editors place text themselves.
 func (s *Screen) wrapByLook() {
@@ -397,6 +413,9 @@ func (s *Screen) wrapByLook() {
 		end = s.cols
 	}
 	row := s.rows[s.y]
+	if fitsRow(row, end) {
+		return
+	}
 	if _, at := s.layout(row); at[end] <= s.cols {
 		return
 	}
