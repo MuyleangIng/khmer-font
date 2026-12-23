@@ -240,3 +240,41 @@ func TestWrapAtRightEdge(t *testing.T) {
 		}
 	}
 }
+
+// The bytes Neovim 0.13 sends for groups it counts as two columns.
+func TestTwoColumnGroups(t *testing.T) {
+	s := New(40, 4, "mac")
+	s.Write([]byte("\x1b[?1049h\x1b[?2027h\"  \b\bខ្មែ\x1b[1;4Hរ   \b\bវា\x1b[1;8Hន\" x"))
+	if a, b, c := s.rows[0][1], s.rows[0][2], s.rows[0][3]; a.text != "ខ្មែ" || a.width != 2 || b.width != 0 || c.text != "រ" {
+		t.Errorf("cells are %+v %+v %+v", a, b, c)
+	}
+	if got, want := screenText(s), "\"ខ្មែរ វាន \" x"; got != want { // the spare column of វា stands behind the word
+		t.Errorf("\n got %q\nwant %q", got, want)
+	}
+	if _, at := s.layout(s.rows[0]); at[8] != 8 || at[10] != 10 {
+		t.Errorf("columns moved: %v", at[:12])
+	}
+	// Now we know how it counts, also when it sends a group without the spaces.
+	s.Write([]byte("\x1b[2;1Hខ្មែរ"))
+	if s.x != 3 || s.rows[1][0].width != 2 {
+		t.Errorf("cursor %d, want 3", s.x)
+	}
+	// Neovim 0.12 sends the same text with a real space.
+	s = New(40, 4, "mac")
+	s.Write([]byte("\x1b[?1049h\x1b[?2027hខ្មែ x"))
+	if s.rows[0][0].width != 1 || s.rows[0][1].text != " " || s.x != 3 {
+		t.Errorf("a real space was taken for half of a group, cursor %d", s.x)
+	}
+	s.Write([]byte("\x1b[2;1H  \b\bខ្មែ x")) // spaces by chance: the text goes on without setting the cursor
+	if s.rows[1][0].width != 1 || s.x != 3 || s.double {
+		t.Errorf("cell %+v, cursor %d, want 3", s.rows[1][0], s.x)
+	}
+}
+
+func TestGroupsAreForgottenAfterTheEditor(t *testing.T) {
+	s := New(40, 4, "mac")
+	s.Write([]byte("\x1b[?1049h\x1b[?2027h\x1b[?1049lស្ត្រី"))
+	if s.clusters || s.x != 3 {
+		t.Errorf("clusters %t, cursor %d, want 3", s.clusters, s.x)
+	}
+}

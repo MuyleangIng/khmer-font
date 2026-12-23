@@ -104,6 +104,10 @@ func (s *Screen) feed(b byte) {
 }
 
 func (s *Screen) control(b byte) {
+	s.printing = false
+	if b != 0x08 && b != 0x0D && b != 0x1B {
+		s.room = room{}
+	}
 	switch b {
 	case 0x1B:
 		s.state, s.buf = escape, s.buf[:0]
@@ -164,6 +168,7 @@ func (s *Screen) esc(mid string, b byte) {
 	if mid != "" {
 		return
 	}
+	s.room = room{}
 	switch b {
 	case '7':
 		s.saveCursor()
@@ -200,6 +205,7 @@ func (s *Screen) esc(mid string, b byte) {
 func (s *Screen) reset() {
 	s.style, s.graphics, s.shift = Style{}, [2]bool{}, 0
 	s.wrap, s.originOn, s.insert, s.lnm, s.cursorOn = true, false, false, false, true
+	s.clusters = false
 	s.top, s.bottom, s.pending = 0, s.height-1, false
 	s.save = saved{}
 	s.resetTabs()
@@ -248,8 +254,19 @@ func (s *Screen) csi(body string, final byte) {
 		return def
 	}
 	n := arg(0, 1)
+	if mark+mid != "" || !strings.ContainsRune("CDGHm", rune(final)) {
+		s.room = room{}
+	}
+	if s.unsure {
+		s.unsure, s.double = false, mark+mid == "" && final == 'H'
+	}
 	switch mark + mid {
 	case "":
+	case "?$":
+		if final != 'p' || !s.answerMode(body) {
+			s.pass(whole)
+		}
+		return
 	case "?":
 		switch final {
 		case 'h', 'l':
@@ -389,7 +406,9 @@ func (s *Screen) csi(body string, final byte) {
 			s.moveTo(0, 0)
 		}
 	case 's':
-		s.saveCursor()
+		if body == "" { // with numbers it sets side margins, which we do not have
+			s.saveCursor()
+		}
 	case 'u':
 		s.restoreCursor()
 	case 'h', 'l':
@@ -411,6 +430,24 @@ func (s *Screen) csi(body string, final byte) {
 	default:
 		s.pass(whole)
 	}
+}
+
+// answerMode answers which private modes exist when the converter and not the terminal
+// decides. The terminal may know more modes than we do, and programs would use them.
+func (s *Screen) answerMode(mode string) bool {
+	state := 0 // unknown
+	switch mode {
+	case "3", "69", "2048", "9001":
+	case "2027":
+		state = 2 // off
+		if s.clusters {
+			state = 1
+		}
+	default:
+		return false
+	}
+	s.Reply(fmt.Sprintf("\x1b[?%s;%d$y", mode, state))
+	return true
 }
 
 func (s *Screen) reportY() int {
@@ -447,8 +484,10 @@ func (s *Screen) privateMode(mode string, on bool) {
 		}
 	case "3", "69": // column modes would change the size behind our back
 	case "9001": // Windows key records, which would hide pasted text from us
-	case "2026": // drawing is already done in whole frames
-	default:
+	case "2027":
+		s.clusters = on
+	case "2048": // we tell the program about a new size ourselves, after we changed ours
+	default: // 2026 marks a whole frame: passing it on draws it at once
 		if mode == "2004" {
 			s.editing = on
 			s.prompted = on

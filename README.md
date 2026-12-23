@@ -77,7 +77,22 @@ The last message shows the steps for the terminal you use:
 | SSH | install khmer-font on the computer you sit at, and restart its terminal |
 
 If you see boxes instead of letters, add the font `Khmer Cells` after your own font in the
-terminal's settings. For kitty: `symbol_map U+100000-U+10FFFD Khmer Cells`.
+terminal's settings. For kitty: `symbol_map U+100000-U+10FFFD Khmer Cells`. On a Mac, kitty
+needs this line also when a letter shows an Apple symbol: Apple's fonts use the same codes.
+
+### Neovim
+
+Setup adds a small plugin when it finds Neovim (0.11 or newer). It tells Neovim how many
+columns each joined letter group takes, so wrapped lines, splits, floating windows, the
+cursor and the mouse fit the text. It only adds virtual text; your files do not change. It
+sleeps outside khmer-font and in graphical Neovims.
+
+- Neovim 0.13 counts two columns for some groups that are drawn in one, such as `វា`. The
+  spare column stands behind the word.
+- Turn it off with `vim.g.khmer_font = false` in your `init.lua`.
+- Installed Neovim after khmer-font? Type `khmer-font setup`.
+- Neovim over SSH: copy `site/plugin/khmer-font.lua` and `widths.txt` to that computer,
+  correct the path in the first lines, and set `vim.g.khmer_font = true`.
 
 ### Closing a window
 
@@ -100,6 +115,7 @@ cause that question. It still comes when something else is running, so no work i
 | Windows | your user fonts, your user PATH, a Windows Terminal add-on, files in `%LOCALAPPDATA%\khmer-font` |
 | macOS Terminal | khmer-font and your shell are added to the programs it may close without asking; it still asks when something else runs |
 | VS Code | the font is added to `terminal.integrated.fontFamily` |
+| Neovim | `site/plugin/khmer-font.lua` in its data folder, usually `~/.local/share/nvim` |
 
 The first version of every changed settings file is kept as `<file>.before-khmer-font`.
 `khmer-font uninstall` undoes all of it.
@@ -126,6 +142,7 @@ select.
 | GNOME Terminal, Konsole, Xfce Terminal, kitty, Alacritty (Debian) | work without extra settings |
 | xterm and the Linux text console | cannot use a second font; khmer-font stays off there |
 | Shells: zsh, bash, fish | work |
+| Neovim 0.12 in kitty, macOS | works; automatic tests compare every cell with the screen of a real Neovim |
 | Windows 11 and Server, PowerShell 5 and 7 | install, joining and typing pass automatic tests; nobody looked at it on a real screen yet |
 | iTerm2, Ghostty, WezTerm, Warp | not checked |
 
@@ -138,7 +155,7 @@ Something looks wrong? Type `khmer-font report` and
 
 - Khmer copied with the mouse holds private characters. Run `khmer-font copy`, then paste.
   Pasting into the same terminal works without it.
-- A full line of Khmer in `vim` can be wider than the window; the line slides when the
+- A full line of Khmer in `vim` (not Neovim) can be wider than the window; the line slides when the
   cursor reaches the hidden part.
 - macOS `vim` sometimes leaves a wrong letter after redrawing. It does this without
   khmer-font too. Ctrl+L repairs it.

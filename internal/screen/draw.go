@@ -3,6 +3,7 @@ package screen
 import (
 	"fmt"
 	"slices"
+	"unicode/utf8"
 
 	"khmer-font/internal/khmer"
 )
@@ -18,6 +19,27 @@ func isBorder(t string) bool {
 // next gap of two or more spaces, or a table border, takes up the difference.
 func (s *Screen) layout(row []Cell) (cells []Cell, at []int) { return arrange(row, true) }
 
+// laidRow remembers the layout of one row with Khmer.
+type laidRow struct {
+	row, cells []Cell
+	at         []int
+}
+
+// layoutAgain is layout, but takes the result from before when the row did not change, also
+// when it scrolled to another place. Editors change few rows at a time.
+func (s *Screen) layoutAgain(row []Cell, before map[*Cell]*laidRow) (cells []Cell, at []int) {
+	if !isKhmerLine(row) {
+		return s.layout(row)
+	}
+	old := before[&row[0]]
+	if old == nil || !slices.Equal(old.row, row) {
+		old = &laidRow{row: slices.Clone(row)}
+		old.cells, old.at = s.layout(old.row)
+	}
+	s.laid[&row[0]] = old
+	return old.cells, old.at
+}
+
 // arrange is layout with a choice: text that runs over several rows has no columns to keep.
 func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 	n := len(row)
@@ -29,16 +51,26 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 		}
 		return row, at
 	}
+	// Neovim 0.13 gives some groups two columns. The ones we draw in one column leave a
+	// blank, which goes behind the word instead of into it.
+	double := slices.ContainsFunc(row, func(c Cell) bool { return c.width == 2 && startsWithKhmer(c.text) })
+	owed := 0
 	end := n // where the trailing blanks start
 	for end > 0 && isBlank(row[end-1]) {
 		end--
 	}
+	exact := columns && slices.ContainsFunc(row, func(c Cell) bool { return khmer.IsPiece(c.text) })
 	cells = append(make([]Cell, 0, n+16), row[:first]...)
 	for x := 0; x < first; x++ {
 		at[x] = x
 	}
 	for x := first; x < n; {
 		c := row[x]
+		if owed > 0 && !startsWithKhmer(c.text) && !khmer.IsPiece(c.text) {
+			for ; owed > 0; owed-- {
+				cells = append(cells, Cell{" ", 1, blank(row[x-1].style).style})
+			}
+		}
 		switch {
 		case hiddenLabel(row, x):
 			for i := x; i < x+len(label); i++ {
@@ -49,7 +81,7 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 			stop := x
 			var text []rune
 			var owner []int
-			for ; stop < n && startsWithKhmer(row[stop].text); stop++ {
+			for ; stop < n && (startsWithKhmer(row[stop].text) || stop > x && row[stop].width == 0); stop++ {
 				for _, r := range row[stop].text {
 					text, owner = append(text, r), append(owner, stop)
 				}
@@ -64,10 +96,31 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 						at[owner[j]] = len(cells)
 					}
 				}
-				for _, p := range khmer.Pieces(text[i : i+size]) {
+				pieces, from := khmer.Pieces(text[i:i+size]), len(cells)
+				for _, p := range pieces {
 					cells = append(cells, Cell{string(p), 1, row[owner[i]].style})
 				}
-				i += size
+				last := owner[i+size-1]
+				if last+1 < stop && row[last+1].width == 0 {
+					at[last+1] = max(from, len(cells)-1)
+				}
+				if double {
+					next := stop
+					if i+size < len(text) {
+						next = owner[i+size]
+					}
+					owed += max(0, next-owner[i]-len(pieces))
+				}
+				if i += size; i == len(text) && exact {
+					// Our Neovim plugin gave the group its columns: the pieces after the
+					// first follow in cells of their own, up to the edge of the window.
+					room := stop - owner[i-size]
+					for ; stop < n && len(pieces) > 1 && slices.Contains(pieces[1:], []rune(row[stop].text + " ")[0]); stop++ {
+						at[stop] = min(from+room, len(cells)-1)
+						room++
+					}
+					cells = cells[:min(len(cells), from+room)]
+				}
 			}
 			x = stop
 		case isBlank(c) && x < end:
@@ -98,6 +151,9 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 			cells = append(cells, c)
 			x++
 		}
+	}
+	for ; owed > 0; owed-- {
+		cells = append(cells, Cell{" ", 1, blank(row[n-1].style).style})
 	}
 	at[n] = len(cells)
 	for len(cells) < n {
@@ -203,8 +259,10 @@ func (s *Screen) row(cells []Cell, from, to int) []Cell {
 // may need more or fewer rows than the program thinks, so the rows below them move.
 func (s *Screen) picture() (rows []drawn, cx, cy int) {
 	if s.grid == &s.alt {
+		before := s.laid
+		s.laid = make(map[*Cell]*laidRow, s.height)
 		for y, r := range s.rows {
-			cells, at := s.layout(r)
+			cells, at := s.layoutAgain(r, before)
 			cursor := 0
 			if y == s.y {
 				cursor = at[s.x]
@@ -295,6 +353,11 @@ func (s *Screen) drawRow(y int, cells []Cell) {
 		}
 		s.place(x, y)
 		s.setStyle(c.style)
+		if c.width == 2 && s.runeWidth(firstRune(c.text)) == 1 { // the terminal may think it is narrow
+			s.out.WriteString("  ")
+			s.sx = -1
+			s.place(x, y)
+		}
 		text := c.text
 		if text == "" {
 			text = " "
@@ -311,6 +374,11 @@ func (s *Screen) drawRow(y int, cells []Cell) {
 		s.out.WriteString("\x1b[K")
 	}
 	copy(old, cells)
+}
+
+func firstRune(text string) rune {
+	r, _ := utf8.DecodeRuneInString(text)
+	return r
 }
 
 func same(a, b Cell) bool {

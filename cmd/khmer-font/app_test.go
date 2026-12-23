@@ -23,6 +23,8 @@ func tempApp(t *testing.T) *app {
 	t.Setenv("HOME", home)
 	t.Setenv("SHELL", "/bin/zsh")
 	t.Setenv("ZDOTDIR", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	must(t, os.MkdirAll(filepath.Join(home, ".config", "nvim"), 0o755))
 	must(t, os.WriteFile(filepath.Join(home, ".zshrc"), []byte(oldRC), 0o600))
 	must(t, os.MkdirAll(filepath.Dir(vscodeSettings(home)), 0o755))
 	must(t, os.WriteFile(vscodeSettings(home), []byte("{\n    \"editor.fontSize\": 13\n}\n"), 0o644))
@@ -71,6 +73,10 @@ func TestChooseFontSizeAndOwnFile(t *testing.T) {
 func TestOnOffAndUninstall(t *testing.T) {
 	a := tempApp(t)
 	rc := filepath.Join(a.home, ".zshrc")
+	if s := string(read(t, neovimPlugin(a.home))); !strings.Contains(s, a.path("widths.txt")) {
+		t.Error("the Neovim plugin does not know its table")
+	}
+	read(t, a.path("widths.txt"))
 	must(t, a.toggle(true))
 	if s := string(read(t, rc)); !strings.Contains(s, " start && exit") || !strings.HasSuffix(s, oldRC) {
 		t.Errorf("on wrote %q", s)
@@ -88,6 +94,9 @@ func TestOnOffAndUninstall(t *testing.T) {
 	}
 	if strings.Contains(string(read(t, vscodeSettings(a.home))), family) {
 		t.Error("VS Code still has the font")
+	}
+	if _, err := os.Stat(neovimPlugin(a.home)); err == nil {
+		t.Error("the Neovim plugin was left behind")
 	}
 	if list, _ := filepath.Glob(filepath.Join(fontDir(a.home), "KhmerCells*")); len(list) > 0 || a.installed() {
 		t.Error("files were left behind")

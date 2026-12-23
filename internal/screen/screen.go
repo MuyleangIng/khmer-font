@@ -7,9 +7,12 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"khmer-font/internal/khmer"
 
+	"github.com/clipperhouse/uax29/v2/graphemes"
 	"github.com/mattn/go-runewidth"
 )
 
@@ -29,6 +32,13 @@ type saved struct {
 	g      [2]bool
 	shift  int
 }
+
+// room remembers spaces that were just printed. Neovim 0.13 counts a letter group with a
+// vowel sign that takes space, such as ខ្មែ, as two columns. Terminals disagree about that,
+// so it prints two spaces, goes back, prints the group and sets the cursor again. It leaves
+// this out when a group stands at the end of a block of data, so one clear case has to tell
+// us how the program counts.
+type room struct{ end, y, n int }
 
 type grid struct {
 	rows        [][]Cell
@@ -52,15 +62,23 @@ type Screen struct {
 	cursorOn       bool
 	editing        bool // a line editor is active (bracketed paste)
 	prompted       bool // it has just started
+	clusters       bool // the program counts whole letter groups (mode 2027), as Neovim does
 	tabs           []bool
 	last           string // last printed character, for REP
+	printing       bool   // the byte before was printed text, not a command
+	room           room   // the spaces just printed, see room
+	roomy          bool   // the group being printed has room for two columns
+	double         bool   // the program counts two columns for groups with a vowel beside them
+	unsure         bool   // it looks so, but the cursor must be set next
+	outside        bool   // clusters as it was outside the alternate screen
 	parser
 
-	out      bytes.Buffer // bytes for the terminal
-	Reply    func(string) // answers to the program
-	origins  []drawn      // where each terminal row came from
-	shown    [][]Cell     // what the terminal shows
-	sx, sy   int          // terminal cursor, -1 if unknown
+	out      bytes.Buffer       // bytes for the terminal
+	Reply    func(string)       // answers to the program
+	origins  []drawn            // where each terminal row came from
+	shown    [][]Cell           // what the terminal shows
+	laid     map[*Cell]*laidRow // rows laid out for the last picture
+	sx, sy   int                // terminal cursor, -1 if unknown
 	sstyle   Style
 	sVisible bool
 
@@ -223,6 +241,9 @@ func (s *Screen) runeWidth(r rune) int {
 		if !khmer.IsMark(r) {
 			return 1
 		}
+		if s.clusters {
+			return 0
+		}
 		spacing := r == 0x17B6 || r >= 0x17BE && r <= 0x17C5 || r == 0x17C7 || r == 0x17C8
 		if s.widths == "windows" || s.widths == "linux" && spacing {
 			return 1
@@ -235,24 +256,61 @@ func (s *Screen) runeWidth(r rune) int {
 	return others.RuneWidth(r)
 }
 
+// ascii holds every one-letter text, so that printing does not need new memory.
+var ascii = func() string {
+	var b [0x80]byte
+	for i := range b {
+		b[i] = byte(i)
+	}
+	return string(b[:])
+}()
+
 func (s *Screen) print(r rune) {
 	if s.graphics[s.shift] && r >= 0x60 && r <= 0x7E {
 		r = []rune("◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·")[r-0x60]
 	}
 	w := s.runeWidth(r)
-	if w == 0 {
+	if s.clusters && r >= 0x1F1E6 && r <= 0x1F1FF { // half of a flag
+		w = 2
+	}
+	together := s.printing // a program sends one letter group without anything in between
+	s.printing = true
+	if !together {
+		s.roomy = s.room.n >= 2 && s.room.y == s.y && s.room.end == s.x+2 && !s.pending
+	}
+	if r != ' ' {
+		s.room = room{}
+	} else if s.room.n > 0 && s.room.y == s.y && s.room.end == s.x && !s.pending {
+		s.room.n, s.room.end = s.room.n+1, s.x+1
+	} else {
+		s.room = room{s.x + 1, s.y, 1}
+	}
+	if w == 0 || together && s.clusters && r >= 0x300 && s.sameCluster(r) {
 		s.combine(r)
 		return
 	}
-	s.put(string(r), w)
-	s.last = string(r)
+	text := ""
+	if r < 0x80 {
+		text = ascii[r : r+1]
+	} else {
+		text = string(r)
+	}
+	if s.unsure { // more text without setting the cursor: the spaces were there by chance
+		s.unsure = false
+		if x := s.before(); x >= 0 && s.rows[s.y][x].width == 2 {
+			s.rows[s.y][x].width, s.rows[s.y][x+1] = 1, blank(s.style)
+			s.x, s.pending = x+1, false
+		}
+	}
+	s.put(text, w)
+	s.last = text
 	if khmer.Is(r) {
 		s.wrapByLook()
 	}
 }
 
-// combine adds a mark to the character before the cursor.
-func (s *Screen) combine(r rune) {
+// before returns the column of the character before the cursor, or -1.
+func (s *Screen) before() int {
 	x := s.x - 1
 	if s.pending {
 		x = s.x
@@ -260,6 +318,49 @@ func (s *Screen) combine(r rune) {
 	if x >= 0 && s.rows[s.y][x].width == 0 {
 		x--
 	}
+	return x
+}
+
+const stackers = "\u17d2\u094d\u09cd\u0acd\u0b4d\u0c4d\u0d4d\u1039\u1a60"
+
+var stacked = []*unicode.RangeTable{unicode.Khmer, unicode.Devanagari, unicode.Bengali, unicode.Gujarati, unicode.Oriya, unicode.Telugu, unicode.Malayalam, unicode.Myanmar, unicode.Tai_Tham}
+
+// sameCluster reports whether r belongs to the character before the cursor by the rules of
+// Unicode, for example the second letter of a Khmer stack or the second half of a flag.
+func (s *Screen) sameCluster(r rune) bool {
+	x := s.before()
+	if x < 0 {
+		return false
+	}
+	text := s.rows[s.y][x].text
+	if text == "" || len(text) == 1 && r != 0x200D || len(text)+utf8.RuneLen(r) > 31 { // Neovim's limit
+		return false
+	}
+	// Signs that stack the next letter, since Unicode 15.1 and 16.
+	if last, _ := utf8.DecodeLastRuneInString(strings.TrimRight(text, "\u200d")); strings.ContainsRune(stackers, last) {
+		return unicode.In(r, stacked...) && unicode.IsLetter(r)
+	}
+	if khmer.Is(r) {
+		return false
+	}
+	if last, _ := utf8.DecodeLastRuneInString(text); r < 0x1F1E6 || r > 0x1F1FF { // flags are pairs, count from the start
+		if one := graphemes.FromString(string(last) + string(r)); one.Next() && len(one.Value()) > utf8.RuneLen(last) {
+			return true
+		}
+	}
+	all := graphemes.FromString(text + string(r))
+	return all.Next() && len(all.Value()) > len(text)
+}
+
+// takesSpace reports whether a mark is drawn beside its letter, so that Neovim 0.13 counts
+// one more column for it.
+func takesSpace(r rune) bool {
+	return unicode.Is(unicode.Mc, r) || r == 0x0E33 || r == 0x0EB3 || r == 0xFF9E || r == 0xFF9F
+}
+
+// combine adds a mark to the character before the cursor.
+func (s *Screen) combine(r rune) {
+	x := s.before()
 	if x < 0 || s.rows[s.y][x].text == "" {
 		if khmer.Is(r) {
 			s.put(string(r), 1)
@@ -268,6 +369,16 @@ func (s *Screen) combine(r rune) {
 	}
 	if len(s.rows[s.y][x].text) < 64 {
 		s.rows[s.y][x].text += string(r)
+	}
+	base := s.rows[s.y][x].text
+	wide := r == 0xFE0F && base >= "\u2000" || takesSpace(r) && (s.roomy || s.double && khmer.Is(r) && startsWithKhmer(base) && len(base) < 31)
+	if wide && s.clusters && x+1 == s.x && s.rows[s.y][x].width == 1 {
+		s.unsure = s.roomy && !s.double && r != 0xFE0F
+		s.split(s.y, x+2)
+		s.rows[s.y][x].width, s.rows[s.y][x+1] = 2, Cell{style: s.style}
+		if s.x++; s.x >= s.cols {
+			s.x, s.pending = s.cols-1, true
+		}
 	}
 	if khmer.Is(r) {
 		s.wrapByLook()
@@ -482,9 +593,11 @@ func (s *Screen) setAlt(on, clear bool) {
 	s.Flush()
 	x, y, style := s.x, s.y, s.style
 	if on {
+		s.outside = s.clusters
 		s.grid = &s.alt
 		s.out.WriteString("\x1b[?1049h")
 	} else {
+		s.clusters, s.double, s.unsure = s.outside, false, false
 		s.grid = &s.main
 		s.out.WriteString("\x1b[?1049l")
 	}
