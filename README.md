@@ -90,9 +90,12 @@ The first version of every changed settings file is kept as `<file>.before-khmer
 | --- | --- |
 | Apple Terminal, macOS 26 | works |
 | VS Code's terminal engine (xterm.js 6) | works; the VS Code app itself is not checked |
-| Linux (Debian): bash, zsh, fish | install and typing work; no Linux terminal window was looked at yet |
-| Windows | builds; the tests run on GitHub |
+| Linux: bash, zsh, fish | install and typing work; no Linux terminal window was looked at yet |
+| Windows 11 and Server, PowerShell 5 and 7 | install, joining and typing pass automatic tests; nobody looked at it on a real screen yet |
 | iTerm2, Ghostty, kitty, WezTerm, Alacritty, Konsole, GNOME Terminal, Warp | not checked |
+
+Something looks wrong? Type `khmer-font report` and
+[tell us](https://github.com/MuyleangIng/khmer-font/issues). A screenshot helps most.
 
 ## Known limits
 
