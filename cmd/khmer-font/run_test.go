@@ -15,6 +15,12 @@ import (
 // that runs inside khmer-font.
 func TestMain(m *testing.M) {
 	switch os.Getenv("KHMER_FONT_TEST") {
+	case "outer": // a shell in between started us
+		if len(os.Args) > 1 && os.Args[1] == "start" {
+			os.Unsetenv(insideKey)
+			main()
+		}
+		os.Exit(m.Run())
 	case "converter":
 		os.Unsetenv(insideKey)
 		os.Setenv("KHMER_FONT_TEST", "program")

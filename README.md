@@ -78,6 +78,19 @@ The last message shows the steps for the terminal you use:
 If you see boxes instead of letters, add the font `Khmer Cells` after your own font in the
 terminal's settings. For kitty: `symbol_map U+100000-U+10FFFD Khmer Cells`.
 
+### Closing a window
+
+A terminal asks before it closes a window in which a program runs. khmer-font alone does not
+cause that question. It still comes when something else is running, so no work is lost.
+
+| Terminal | How |
+| --- | --- |
+| macOS Terminal | setup adds khmer-font to the programs it may close without asking |
+| GNOME Terminal, Xfce Terminal, Konsole | khmer-font steps behind your shell while you are at the prompt |
+| kitty, Ghostty | khmer-font tells them when your shell waits at the prompt |
+| WezTerm | add `'khmer-font'` to `skip_close_confirmation_for_processes_named` in its config |
+| iTerm2, Alacritty, Windows Terminal | they do not ask about programs by default |
+
 ### What it changes
 
 | System | Changes |

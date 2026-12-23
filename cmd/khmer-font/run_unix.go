@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/creack/pty"
 	"golang.org/x/term"
@@ -79,6 +80,15 @@ func rawTerminal() (restore func(), err error) {
 }
 
 func readKeys(buf []byte) (int, error) { return os.Stdin.Read(buf) }
+
+// movedBehind reports the short moment in which we change groups and may not read.
+func movedBehind(err error) bool {
+	if errors.Is(err, syscall.EIO) || errors.Is(err, syscall.EINTR) {
+		time.Sleep(5 * time.Millisecond)
+		return syscall.Getppid() != 1 // the window is gone
+	}
+	return false
+}
 
 func watchSize(changed func()) (stop func()) {
 	c := make(chan os.Signal, 1)

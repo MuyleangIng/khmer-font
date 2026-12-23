@@ -29,6 +29,7 @@ type child interface {
 	Resize(cols, rows int) error
 	Wait() (code int, err error) // returns when the program ends
 	Close() error
+	busy() bool // a shell inside runs a program
 }
 
 // run starts a command, or the user's shell, with its Khmer joined.
@@ -43,7 +44,8 @@ func run(args []string) (int, error) {
 	if err != nil || !term.IsTerminal(int(os.Stdin.Fd())) {
 		return 1, errors.New("run needs a terminal window")
 	}
-	if len(args) == 0 {
+	atPrompt := len(args) == 0 // a shell that waits for commands, not one program
+	if atPrompt {
 		args = shell()
 	}
 	widths := os.Getenv("KHMER_FONT_WIDTHS")
@@ -81,6 +83,25 @@ func run(args []string) (int, error) {
 	})
 	defer stop()
 
+	place := newFront()
+	marks := promptMarks(os.Getenv)
+	busy := true
+	check := func(prompt bool) {
+		now := !atPrompt || inner.busy()
+		if now == busy && !(prompt && !now) {
+			return
+		}
+		busy = now
+		place.show(busy)
+		if marks {
+			mu.Lock()
+			os.Stdout.WriteString(promptMark(busy))
+			mu.Unlock()
+		}
+	}
+	look := time.NewTicker(300 * time.Millisecond)
+	defer look.Stop()
+
 	go func() {
 		buf := make([]byte, 32<<10)
 		var rest []byte
@@ -93,7 +114,7 @@ func run(args []string) (int, error) {
 				mu.Unlock()
 				inner.Write(data)
 			}
-			if err != nil {
+			if err != nil && !movedBehind(err) {
 				return
 			}
 		}
@@ -152,6 +173,12 @@ func run(args []string) (int, error) {
 			}
 		case <-timer.C:
 			draw(nil)
+			mu.Lock()
+			prompt := s.PromptShown()
+			mu.Unlock()
+			check(prompt)
+		case <-look.C:
+			check(false)
 		case result = <-exited: // a background job may keep the output open
 			giveUp = time.After(200 * time.Millisecond)
 			exited = nil
@@ -162,6 +189,19 @@ func run(args []string) (int, error) {
 	draw(nil)
 	fmt.Print("\x1b[0m\x1b[?25h\x1b[?2004l\r\n")
 	return result.code, result.err
+}
+
+// promptMarks reports whether the terminal decides by prompt marks if it may close.
+func promptMarks(env func(string) string) bool {
+	return env("TMUX") == "" && (env("TERM_PROGRAM") == "ghostty" || env("KITTY_WINDOW_ID") != "")
+}
+
+// promptMark tells such a terminal that a program starts, or that the shell waits.
+func promptMark(busy bool) string {
+	if busy {
+		return "\x1b]133;C\x1b\\"
+	}
+	return "\x1b]133;A;redraw=0\x1b\\"
 }
 
 var mouse = regexp.MustCompile(`\x1b\[<(\d+);(\d+);(\d+)([Mm])`)

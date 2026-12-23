@@ -51,6 +51,7 @@ type Screen struct {
 	insert, lnm    bool
 	cursorOn       bool
 	editing        bool // a line editor is active (bracketed paste)
+	prompted       bool // it has just started
 	tabs           []bool
 	last           string // last printed character, for REP
 	parser
@@ -475,6 +476,13 @@ func (s *Screen) setAlt(on, clear bool) {
 		}
 	}
 	s.Invalidate()
+}
+
+// PromptShown reports once that a shell has just shown its prompt.
+func (s *Screen) PromptShown() bool {
+	p := s.prompted
+	s.prompted = false
+	return p
 }
 
 // Text returns the program's screen as plain text, for tests.

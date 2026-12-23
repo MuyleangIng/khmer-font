@@ -451,6 +451,7 @@ func (s *Screen) privateMode(mode string, on bool) {
 	default:
 		if mode == "2004" {
 			s.editing = on
+			s.prompted = on
 		}
 		c := "l"
 		if on {

@@ -158,6 +158,8 @@ func readKeys(buf []byte) (int, error) {
 	return len(out), nil
 }
 
+func movedBehind(error) bool { return false }
+
 func watchSize(changed func()) (stop func()) {
 	t := time.NewTicker(200 * time.Millisecond) // Windows sends no signal
 	done := make(chan struct{})
