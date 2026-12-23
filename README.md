@@ -189,6 +189,14 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
+## Contributors
+
+Made by [Ing Muyleang](https://github.com/MuyleangIng), with thanks to everyone who helps:
+
+- [hu13](https://github.com/hu13): much faster output of long Khmer text
+- [linhcheu](https://github.com/linhcheu): folders of new tabs on Linux, copying real Khmer in kitty
+- [SongUylong](https://github.com/SongUylong): Khmer in Neovim
+
 ## License
 
 The code is under the [MIT license](LICENSE).

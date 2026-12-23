@@ -289,3 +289,38 @@ func TestStacksOnlyUnderLetters(t *testing.T) {
 		}
 	}
 }
+
+// zsh writes <17b6> for a vowel without a letter. We draw the vowel.
+func TestVowelWithoutALetter(t *testing.T) {
+	for _, before := range []string{"% ", "% ls "} {
+		s := New(60, 4, "mac")
+		s.Write([]byte("\x1b[?2004h" + before + strings.Repeat("\x1b[7m<17b6>\x1b[27m", 3) + "ឆា\x1b[7m<17d2>\x1b[27m"))
+		if got, want := screenText(s), before+"ាាាឆា\u17d2"; got != want {
+			t.Errorf("drawn as %q, want %q", got, want)
+		}
+		s.Flush()
+		rows, x, y := s.picture()
+		if isBlank(rows[y].cells[x-1]) || !isBlank(rows[y].cells[x]) {
+			t.Errorf("the cursor is at %d, not behind the text", x)
+		}
+	}
+	s := New(60, 4, "mac")
+	s.Write([]byte("echo <17b6> \x1b[7m<1234>\x1b[27m"))
+	if got := screenText(s); got != "echo <17b6> <1234>" {
+		t.Errorf("other text changed: %q", got)
+	}
+}
+
+func TestVowelBehindASpace(t *testing.T) {
+	s := New(60, 4, "mac")
+	s.Write([]byte("not found: ៀខ្មែរ! xា"))
+	if got := screenText(s); got != "not found: ៀខ្មែរ! xា" {
+		t.Errorf("drawn as %q", got)
+	}
+	s.Flush()
+	for _, r := range string(s.Take()) {
+		if khmer.Is(r) {
+			t.Fatalf("%U reached the terminal unjoined", r)
+		}
+	}
+}

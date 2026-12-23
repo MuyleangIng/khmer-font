@@ -3,6 +3,8 @@ package screen
 import (
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"khmer-font/internal/khmer"
@@ -17,7 +19,9 @@ func isBorder(t string) bool {
 // layout turns one program row into terminal cells. at[x] is the terminal column of
 // program column x. Joined Khmer can be wider or narrower than the program thinks; the
 // next gap of two or more spaces, or a table border, takes up the difference.
-func (s *Screen) layout(row []Cell) (cells []Cell, at []int) { return arrange(row, true) }
+func (s *Screen) layout(row []Cell) (cells []Cell, at []int) {
+	return arrange(row, true, !s.clusters)
+}
 
 // laidRow remembers the layout of one row with Khmer.
 type laidRow struct {
@@ -40,11 +44,12 @@ func (s *Screen) layoutAgain(row []Cell, before map[*Cell]*laidRow) (cells []Cel
 	return old.cells, old.at
 }
 
-// arrange is layout with a choice: text that runs over several rows has no columns to keep.
-func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
+// arrange is layout with choices: text that runs over several rows has no columns to keep,
+// and loose vowels are drawn beside the character before them. Neovim counts those itself.
+func arrange(row []Cell, columns, loose bool) (cells []Cell, at []int) {
 	n := len(row)
 	at = make([]int, n+1)
-	first := slices.IndexFunc(row, func(c Cell) bool { return startsWithKhmer(c.text) })
+	first := firstKhmer(row)
 	if first < 0 {
 		for i := range at {
 			at[i] = i
@@ -75,6 +80,17 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 		case hiddenLabel(row, x):
 			for i := x; i < x+len(label); i++ {
 				at[i] = len(cells)
+			}
+			x += len(label)
+		case isMarkLabel(row, x):
+			mark, _ := markLabel(row, x)
+			for i := x; i < x+len(label); i++ {
+				at[i] = len(cells)
+			}
+			style := c.style
+			style.attrs &^= 1 << 7
+			for _, p := range khmer.Pieces([]rune{mark}) {
+				cells = append(cells, Cell{string(p), 1, style})
 			}
 			x += len(label)
 		case startsWithKhmer(c.text):
@@ -148,6 +164,14 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 				}
 			}
 			at[x] = len(cells)
+			if base, marks := looseMarks(c.text); marks != nil && loose {
+				cells = append(cells, Cell{base, c.width, c.style})
+				for _, p := range khmer.Pieces(marks) {
+					cells = append(cells, Cell{string(p), 1, c.style})
+				}
+				x++
+				break
+			}
 			cells = append(cells, c)
 			x++
 		}
@@ -181,10 +205,61 @@ func hiddenLabel(row []Cell, x int) bool {
 		x > 0 && row[x-1].text == ">" && next < len(row)
 }
 
-// isKhmerLine reports whether drawing the row can change its width.
-func isKhmerLine(row []Cell) bool {
-	return slices.ContainsFunc(row, func(c Cell) bool { return startsWithKhmer(c.text) })
+// markLabel reports whether zsh wrote a label such as <17b6> at x. It does that for a Khmer
+// vowel or sign without a letter before it. zsh prints its labels in reverse colors, so the
+// same text typed by the user stays as it is.
+func markLabel(row []Cell, x int) (mark rune, ok bool) {
+	if row[x].text != "<" || x+len(label) > len(row) || row[x+len(label)-1].text != ">" {
+		return 0, false
+	}
+	hex := ""
+	for _, c := range row[x : x+len(label)] {
+		if c.style.attrs&(1<<7) == 0 {
+			return 0, false
+		}
+		hex += c.text
+	}
+	n, err := strconv.ParseUint(strings.Trim(hex, "<>"), 16, 32)
+	return rune(n), err == nil && khmer.IsMark(rune(n))
 }
+
+func isMarkLabel(row []Cell, x int) bool {
+	_, ok := markLabel(row, x)
+	return ok
+}
+
+// looseMarks splits a cell such as " ា", a vowel behind something that is no Khmer letter.
+func looseMarks(text string) (base string, marks []rune) {
+	if len(text) < 4 || startsWithKhmer(text) {
+		return text, nil
+	}
+	i := strings.IndexFunc(text, khmer.IsMark)
+	if i <= 0 {
+		return text, nil
+	}
+	return text[:i], []rune(text[i:])
+}
+
+// firstKhmer returns the first cell that is not drawn as the program sent it, or -1.
+func firstKhmer(row []Cell) int {
+	for x, c := range row {
+		if startsWithKhmer(c.text) {
+			return x
+		}
+		if _, marks := looseMarks(c.text); marks != nil {
+			return x
+		}
+		if c.text == "<" {
+			if _, ok := markLabel(row, x); ok {
+				return x
+			}
+		}
+	}
+	return -1
+}
+
+// isKhmerLine reports whether drawing the row can change its width.
+func isKhmerLine(row []Cell) bool { return firstKhmer(row) >= 0 }
 
 // drawn is one terminal row and the program cells it came from.
 type drawn struct {
@@ -207,7 +282,7 @@ func (s *Screen) line(y int) (cells []Cell, at, start []int, next int) {
 		next = y + 1
 	}
 	if next == y+1 {
-		cells, at = arrange(s.rows[y], true)
+		cells, at = arrange(s.rows[y], true, !s.clusters)
 		return cells, at, []int{0}, next
 	}
 	var all []Cell
@@ -220,7 +295,7 @@ func (s *Screen) line(y int) (cells []Cell, at, start []int, next int) {
 		}
 		all = append(all, row[:end]...)
 	}
-	cells, at = arrange(all, false)
+	cells, at = arrange(all, false, !s.clusters)
 	return cells, at, start, next
 }
 
