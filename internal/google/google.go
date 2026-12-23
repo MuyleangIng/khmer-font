@@ -12,7 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"time"
+
+	"khmer-font/internal/web"
 )
 
 const (
@@ -20,15 +21,13 @@ const (
 	cssURL  = "https://fonts.googleapis.com/css2?family="
 )
 
-var client = &http.Client{Timeout: 60 * time.Second}
-
 func get(address string, limit int64) ([]byte, error) {
 	req, err := http.NewRequest("GET", address, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "khmer-font") // Google answers unknown programs with plain TTF files
-	res, err := client.Do(req)
+	res, err := web.Get(req)
 	if err != nil {
 		return nil, errors.New("cannot reach Google Fonts, check your internet connection")
 	}

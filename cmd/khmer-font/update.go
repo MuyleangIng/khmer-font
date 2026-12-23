@@ -14,7 +14,8 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"time"
+
+	"khmer-font/internal/web"
 )
 
 var version = "dev" // set by tools/release.sh
@@ -23,8 +24,11 @@ var version = "dev" // set by tools/release.sh
 const downloads = "https://github.com/MuyleangIng/khmer-font/releases/latest/download"
 
 func fetch(address string, limit int64) ([]byte, error) {
-	client := &http.Client{Timeout: 3 * time.Minute}
-	res, err := client.Get(address)
+	req, err := http.NewRequest("GET", address, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := web.Get(req)
 	if err != nil {
 		return nil, errors.New("cannot reach the download page, check your internet connection")
 	}

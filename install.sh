@@ -17,9 +17,11 @@ main() {
   file=khmer-font-$os-$arch
   temp=$(mktemp -d)
   trap 'rm -rf "$temp"' EXIT
-  echo "Downloading khmer-font..."
-  curl -fsSL "$from/$file" -o "$temp/khmer-font"
-  curl -fsSL "$from/checksums.txt" -o "$temp/checksums.txt"
+  echo "Downloading khmer-font (about 10 MB)..."
+  if [ -t 2 ]; then show=--progress-bar; else show=-sS; fi
+  # Some networks cannot reach every GitHub server: leave a silent one quickly and try the next.
+  curl -fL $show --connect-timeout 5 --retry 5 "$from/$file" -o "$temp/khmer-font"
+  curl -fsSL --connect-timeout 5 --retry 5 "$from/checksums.txt" -o "$temp/checksums.txt"
   want=$(awk -v f="$file" '$2 == f { print $1 }' "$temp/checksums.txt")
   if command -v sha256sum >/dev/null 2>&1; then
     got=$(sha256sum "$temp/khmer-font" | cut -d ' ' -f 1)

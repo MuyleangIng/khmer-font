@@ -13,15 +13,23 @@
     'ARM64' { $arch = 'arm64' }
     default { throw "khmer-font has no version for $cpu." }
   }
+  # Some networks cannot reach every GitHub server. curl.exe leaves a silent one quickly.
+  function Get-File($address, $path) {
+    if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+      curl.exe -fsSL --connect-timeout 5 --retry 5 $address -o $path
+      if ($LASTEXITCODE -eq 0) { return }
+    }
+    Invoke-WebRequest -UseBasicParsing $address -OutFile $path
+  }
   $file = "khmer-font-windows-$arch.exe"
   $temp = Join-Path ([IO.Path]::GetTempPath()) ('khmer-font-' + [Guid]::NewGuid())
   New-Item -ItemType Directory $temp | Out-Null
   try {
-    Write-Host 'Downloading khmer-font...'
+    Write-Host 'Downloading khmer-font (about 10 MB)...'
     $program = Join-Path $temp 'khmer-font.exe'
     $list = Join-Path $temp 'checksums.txt'
-    Invoke-WebRequest -UseBasicParsing "$from/$file" -OutFile $program
-    Invoke-WebRequest -UseBasicParsing "$from/checksums.txt" -OutFile $list
+    Get-File "$from/$file" $program
+    Get-File "$from/checksums.txt" $list
     $want = Get-Content $list | ForEach-Object { $p = $_ -split '\s+'; if ($p[1] -eq $file) { $p[0] } }
     if (-not $want -or (Get-FileHash $program -Algorithm SHA256).Hash -ne $want) {
       throw 'The download is damaged. Nothing was installed.'
