@@ -9,6 +9,9 @@ on:
     - cron: "17 3 * * 1" # every Monday, to notice when Google Fonts changes
 permissions:
   contents: read
+concurrency:
+  group: test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'test' }}
 jobs:
   check:
     runs-on: ubuntu-latest

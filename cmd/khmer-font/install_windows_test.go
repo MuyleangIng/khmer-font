@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"khmer-font/internal/khmer"
 	"khmer-font/internal/screen"
 
 	"golang.org/x/sys/windows"
@@ -125,24 +124,24 @@ func TestClipboard(t *testing.T) {
 // measure lets the console count some Khmer and compares it with our own count.
 func measure() {
 	rule := measureWidths(windows.Handle(os.Stdout.Fd()))
-	fmt.Printf("rule=%s;", rule)
+	var results []string
 	for _, text := range []string{"កា", "កិ", "ក្រ", "ខ្មែរ", "ស្ត្រី", "កះ", "ក\u200b"} {
 		s := screen.New(80, 5, rule)
 		var ours string
 		s.Reply = func(a string) { ours = a }
 		s.Write([]byte(text + "\x1b[6n"))
-		fmt.Printf("%+q:%s=\\x1b[1;%dR;", text, strings.Trim(fmt.Sprintf("%+q", ours), `"`), cursorAfter(windows.Handle(os.Stdout.Fd()), text)+1)
+		results = append(results, fmt.Sprintf("%+q ours %s windows %d", text, strings.Trim(ours, "\x1b[1;R"), cursorAfter(windows.Handle(os.Stdout.Fd()), text)+1))
 	}
+	fmt.Printf("rule=%s\r\n%s\r\n", rule, strings.Join(results, "\r\n"))
 }
 
 func TestMeasureKhmer(t *testing.T) {
 	drawn, _ := session(t, nil, "measure")
 	t.Logf("%q", drawn)
-	text := strings.Join(strings.Fields(khmer.Decode(drawn)), "")
-	if !strings.Contains(text, "rule=") {
+	if !strings.Contains(drawn, "rule=") {
 		t.Fatal("nothing was measured")
 	}
-	found := regexp.MustCompile(`\\x1b\[1;(\d+)R=\\x1b\[1;(\d+)R`).FindAllStringSubmatch(text, -1)
+	found := regexp.MustCompile(`ours (\d+) windows (\d+)`).FindAllStringSubmatch(drawn, -1)
 	if len(found) < 5 {
 		t.Errorf("only %d results", len(found))
 	}

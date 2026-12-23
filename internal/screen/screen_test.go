@@ -183,3 +183,11 @@ func TestWindowsCountsEverySign(t *testing.T) {
 		t.Errorf("cursor %d, text %q", s.x, got)
 	}
 }
+
+func TestWindowsHidesSeparators(t *testing.T) {
+	s := New(40, 4, "windows")
+	s.Write([]byte("តាម\u200bតំណ x"))
+	if got := screenText(s); s.x != 9 || got != "តាមតំណ x" {
+		t.Errorf("cursor %d, text %q", s.x, got)
+	}
+}

@@ -228,7 +228,7 @@ func (s *Screen) runeWidth(r rune) int {
 		}
 		return 0
 	}
-	if r < 0x300 {
+	if r < 0x300 || s.widths == "windows" && r >= 0x200B && r <= 0x200D {
 		return 1
 	}
 	return others.RuneWidth(r)
@@ -363,8 +363,9 @@ func (s *Screen) wrapByLook() {
 	}
 }
 
+// startsWithKhmer includes the invisible separators, which have their own cell on Windows.
 func startsWithKhmer(t string) bool {
-	return len(t) >= 3 && t[0] == 0xE1 && (t[1] == 0x9E || t[1] == 0x9F || t[1] == 0xA7)
+	return len(t) >= 3 && t[0] == 0xE2 && t[1] == 0x80 && t[2] >= 0x8B && t[2] <= 0x8D || len(t) >= 3 && t[0] == 0xE1 && (t[1] == 0x9E || t[1] == 0x9F || t[1] == 0xA7)
 }
 
 func (s *Screen) lineFeed() {
