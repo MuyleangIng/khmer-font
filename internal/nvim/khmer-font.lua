@@ -118,7 +118,8 @@ local function ordered(list)
   return out
 end
 
--- rest returns the pieces after the first one, the same ones khmer-font uses.
+-- rest returns the pieces that Neovim has no column for, the same ones khmer-font uses.
+-- Neovim 0.13 counts two columns for some groups, older versions always one.
 local function rest(group)
   local list = {}
   for i = 1, #group, 3 do
@@ -143,7 +144,7 @@ local function rest(group)
     end
     list = vim.list_slice(list, n + 1)
   end
-  return table.concat(out, "", 2)
+  return table.concat(out, "", vim.api.nvim_strwidth(group) + 1)
 end
 
 local known = setmetatable({}, {
@@ -241,6 +242,26 @@ local function check_ui()
 end
 local events = vim.api.nvim_create_augroup("khmer-font", {})
 vim.api.nvim_create_autocmd({ "UIEnter", "UILeave" }, { group = events, callback = check_ui })
+
+-- Neovim turns on counting by letter groups when the terminal says that it can. It does not ask
+-- Apple's Terminal, and on a busy computer it draws before the answer comes. khmer-font can
+-- always do it, so turn it on now and draw what is already there again.
+vim.api.nvim_create_autocmd({ "UIEnter", "VimResume" }, {
+  group = events,
+  callback = function()
+    if not in_terminal then
+      return
+    end
+    if vim.api.nvim_ui_send then
+      vim.api.nvim_ui_send("\27[?2027h")
+    else
+      vim.fn.chansend(vim.v.stderr, "\27[?2027h")
+    end
+    vim.schedule(function()
+      vim.cmd("mode")
+    end)
+  end,
+})
 
 -- When a stacked letter arrives quickly in the command line, Neovim first sends its parts as
 -- columns of their own, and nothing can tell them from one joined group. Draw all again;

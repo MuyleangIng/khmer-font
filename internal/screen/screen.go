@@ -33,6 +33,13 @@ type saved struct {
 	shift  int
 }
 
+// room remembers spaces that were just printed. Neovim 0.13 counts a letter group with a
+// vowel sign that takes space, such as ខ្មែ, as two columns. Terminals disagree about that,
+// so it prints two spaces, goes back, prints the group and sets the cursor again. It leaves
+// this out when a group stands at the end of a block of data, so one clear case has to tell
+// us how the program counts.
+type room struct{ end, y, n int }
+
 type grid struct {
 	rows        [][]Cell
 	joined      []bool // the row continues the one above it
@@ -59,6 +66,11 @@ type Screen struct {
 	tabs           []bool
 	last           string // last printed character, for REP
 	printing       bool   // the byte before was printed text, not a command
+	room           room   // the spaces just printed, see room
+	roomy          bool   // the group being printed has room for two columns
+	double         bool   // the program counts two columns for groups with a vowel beside them
+	unsure         bool   // it looks so, but the cursor must be set next
+	outside        bool   // clusters as it was outside the alternate screen
 	parser
 
 	out      bytes.Buffer       // bytes for the terminal
@@ -263,6 +275,16 @@ func (s *Screen) print(r rune) {
 	}
 	together := s.printing // a program sends one letter group without anything in between
 	s.printing = true
+	if !together {
+		s.roomy = s.room.n >= 2 && s.room.y == s.y && s.room.end == s.x+2 && !s.pending
+	}
+	if r != ' ' {
+		s.room = room{}
+	} else if s.room.n > 0 && s.room.y == s.y && s.room.end == s.x && !s.pending {
+		s.room.n, s.room.end = s.room.n+1, s.x+1
+	} else {
+		s.room = room{s.x + 1, s.y, 1}
+	}
 	if w == 0 || together && s.clusters && r >= 0x300 && s.sameCluster(r) {
 		s.combine(r)
 		return
@@ -272,6 +294,13 @@ func (s *Screen) print(r rune) {
 		text = ascii[r : r+1]
 	} else {
 		text = string(r)
+	}
+	if s.unsure { // more text without setting the cursor: the spaces were there by chance
+		s.unsure = false
+		if x := s.before(); x >= 0 && s.rows[s.y][x].width == 2 {
+			s.rows[s.y][x].width, s.rows[s.y][x+1] = 1, blank(s.style)
+			s.x, s.pending = x+1, false
+		}
 	}
 	s.put(text, w)
 	s.last = text
@@ -323,6 +352,12 @@ func (s *Screen) sameCluster(r rune) bool {
 	return all.Next() && len(all.Value()) > len(text)
 }
 
+// takesSpace reports whether a mark is drawn beside its letter, so that Neovim 0.13 counts
+// one more column for it.
+func takesSpace(r rune) bool {
+	return unicode.Is(unicode.Mc, r) || r == 0x0E33 || r == 0x0EB3 || r == 0xFF9E || r == 0xFF9F
+}
+
 // combine adds a mark to the character before the cursor.
 func (s *Screen) combine(r rune) {
 	x := s.before()
@@ -335,8 +370,11 @@ func (s *Screen) combine(r rune) {
 	if len(s.rows[s.y][x].text) < 64 {
 		s.rows[s.y][x].text += string(r)
 	}
-	if r == 0xFE0F && s.clusters && x+1 == s.x && s.rows[s.y][x].width == 1 && s.rows[s.y][x].text >= "\u2000" {
-		s.split(s.y, x+2) // the picture is wide now
+	base := s.rows[s.y][x].text
+	wide := r == 0xFE0F && base >= "\u2000" || takesSpace(r) && (s.roomy || s.double && khmer.Is(r) && startsWithKhmer(base) && len(base) < 31)
+	if wide && s.clusters && x+1 == s.x && s.rows[s.y][x].width == 1 {
+		s.unsure = s.roomy && !s.double && r != 0xFE0F
+		s.split(s.y, x+2)
 		s.rows[s.y][x].width, s.rows[s.y][x+1] = 2, Cell{style: s.style}
 		if s.x++; s.x >= s.cols {
 			s.x, s.pending = s.cols-1, true
@@ -555,9 +593,11 @@ func (s *Screen) setAlt(on, clear bool) {
 	s.Flush()
 	x, y, style := s.x, s.y, s.style
 	if on {
+		s.outside = s.clusters
 		s.grid = &s.alt
 		s.out.WriteString("\x1b[?1049h")
 	} else {
+		s.clusters, s.double, s.unsure = s.outside, false, false
 		s.grid = &s.main
 		s.out.WriteString("\x1b[?1049l")
 	}

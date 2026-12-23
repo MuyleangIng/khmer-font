@@ -105,6 +105,9 @@ func (s *Screen) feed(b byte) {
 
 func (s *Screen) control(b byte) {
 	s.printing = false
+	if b != 0x08 && b != 0x0D && b != 0x1B {
+		s.room = room{}
+	}
 	switch b {
 	case 0x1B:
 		s.state, s.buf = escape, s.buf[:0]
@@ -165,6 +168,7 @@ func (s *Screen) esc(mid string, b byte) {
 	if mid != "" {
 		return
 	}
+	s.room = room{}
 	switch b {
 	case '7':
 		s.saveCursor()
@@ -250,6 +254,12 @@ func (s *Screen) csi(body string, final byte) {
 		return def
 	}
 	n := arg(0, 1)
+	if mark+mid != "" || !strings.ContainsRune("CDGHm", rune(final)) {
+		s.room = room{}
+	}
+	if s.unsure {
+		s.unsure, s.double = false, mark+mid == "" && final == 'H'
+	}
 	switch mark + mid {
 	case "":
 	case "?$":

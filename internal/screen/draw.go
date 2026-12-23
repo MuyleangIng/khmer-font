@@ -3,6 +3,7 @@ package screen
 import (
 	"fmt"
 	"slices"
+	"unicode/utf8"
 
 	"khmer-font/internal/khmer"
 )
@@ -50,6 +51,10 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 		}
 		return row, at
 	}
+	// Neovim 0.13 gives some groups two columns. The ones we draw in one column leave a
+	// blank, which goes behind the word instead of into it.
+	double := slices.ContainsFunc(row, func(c Cell) bool { return c.width == 2 && startsWithKhmer(c.text) })
+	owed := 0
 	end := n // where the trailing blanks start
 	for end > 0 && isBlank(row[end-1]) {
 		end--
@@ -61,6 +66,11 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 	}
 	for x := first; x < n; {
 		c := row[x]
+		if owed > 0 && !startsWithKhmer(c.text) && !khmer.IsPiece(c.text) {
+			for ; owed > 0; owed-- {
+				cells = append(cells, Cell{" ", 1, blank(row[x-1].style).style})
+			}
+		}
 		switch {
 		case hiddenLabel(row, x):
 			for i := x; i < x+len(label); i++ {
@@ -71,7 +81,7 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 			stop := x
 			var text []rune
 			var owner []int
-			for ; stop < n && startsWithKhmer(row[stop].text); stop++ {
+			for ; stop < n && (startsWithKhmer(row[stop].text) || stop > x && row[stop].width == 0); stop++ {
 				for _, r := range row[stop].text {
 					text, owner = append(text, r), append(owner, stop)
 				}
@@ -89,6 +99,17 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 				pieces, from := khmer.Pieces(text[i:i+size]), len(cells)
 				for _, p := range pieces {
 					cells = append(cells, Cell{string(p), 1, row[owner[i]].style})
+				}
+				last := owner[i+size-1]
+				if last+1 < stop && row[last+1].width == 0 {
+					at[last+1] = max(from, len(cells)-1)
+				}
+				if double {
+					next := stop
+					if i+size < len(text) {
+						next = owner[i+size]
+					}
+					owed += max(0, next-owner[i]-len(pieces))
 				}
 				if i += size; i == len(text) && exact {
 					// Our Neovim plugin gave the group its columns: the pieces after the
@@ -130,6 +151,9 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 			cells = append(cells, c)
 			x++
 		}
+	}
+	for ; owed > 0; owed-- {
+		cells = append(cells, Cell{" ", 1, blank(row[n-1].style).style})
 	}
 	at[n] = len(cells)
 	for len(cells) < n {
@@ -329,6 +353,11 @@ func (s *Screen) drawRow(y int, cells []Cell) {
 		}
 		s.place(x, y)
 		s.setStyle(c.style)
+		if c.width == 2 && s.runeWidth(firstRune(c.text)) == 1 { // the terminal may think it is narrow
+			s.out.WriteString("  ")
+			s.sx = -1
+			s.place(x, y)
+		}
 		text := c.text
 		if text == "" {
 			text = " "
@@ -345,6 +374,11 @@ func (s *Screen) drawRow(y int, cells []Cell) {
 		s.out.WriteString("\x1b[K")
 	}
 	copy(old, cells)
+}
+
+func firstRune(text string) rune {
+	r, _ := utf8.DecodeRuneInString(text)
+	return r
 }
 
 func same(a, b Cell) bool {

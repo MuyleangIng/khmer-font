@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,7 +52,7 @@ func startEditor(t *testing.T, cols, rows int, modes string, args ...string) *ed
 	}
 	e := &editor{t: t, s: New(cols, rows, "mac"), socket: filepath.Join(dir, "s")}
 	cmd := exec.Command(path, append([]string{"--clean", "-n", "--cmd", "set ttimeoutlen=1", "--listen", e.socket}, args...)...)
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "LANG=en_US.UTF-8", "NVIM=", "TMUX=")
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "LANG=en_US.UTF-8", "NVIM=", "TMUX=", "TERM_PROGRAM="+terminal(modes))
 	e.tty, err = pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +92,20 @@ func startEditor(t *testing.T, cols, rows int, modes string, args ...string) *ed
 		}
 	}()
 	e.settle()
+	if !strings.Contains(strings.Join(args, " "), "khmer-font.lua") {
+		// Without the plugin, a slow Neovim draws before it counts by letter groups.
+		e.ask(`execute("mode")`)
+		e.settle()
+	}
 	return e
+}
+
+// terminal names the terminal. Neovim asks Apple's Terminal no questions about modes.
+func terminal(modes string) string {
+	if modes == "apple" {
+		return "Apple_Terminal"
+	}
+	return ""
 }
 
 func (e *editor) ask(expr string) string {
@@ -135,15 +149,34 @@ func (e *editor) keys(text string) {
 	e.settle()
 }
 
-// check compares every cell of Neovim's own screen with the converter's.
+// check compares every cell of Neovim's own screen with the converter's. On a busy computer
+// the last output can still be on its way, so a difference counts only when it stays.
 func (e *editor) check(step string) {
+	e.t.Helper()
+	var wrong []string
+	for start := time.Now(); time.Since(start) < 3*time.Second; time.Sleep(50 * time.Millisecond) {
+		if wrong = e.compare(); len(wrong) == 0 {
+			return
+		}
+	}
+	for _, w := range wrong[:min(3, len(wrong))] {
+		e.t.Errorf("%s: %s", step, w)
+	}
+	if len(wrong) > 3 {
+		e.t.Errorf("%s: %d rows are wrong", step, len(wrong))
+	}
+}
+
+func (e *editor) compare() (wrong []string) {
 	e.t.Helper()
 	const grid = `join(map(range(1, &lines), {_, y -> join(map(range(1, &columns), {_, x -> screenstring(y, x)}), "\x1f")}), "\x1e")`
 	rows := strings.Split(strings.TrimRight(e.ask(grid), "\n"), "\x1e")
 	floats := strings.TrimSpace(e.ask(`len(filter(nvim_list_wins(), {_, w -> nvim_win_get_config(w).relative != ""}))`)) != "0"
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	wrong := 0
+	if len(rows) != len(e.s.rows) {
+		return []string{fmt.Sprintf("Neovim has %d rows, the converter %d", len(rows), len(e.s.rows))}
+	}
 	for y, line := range rows {
 		want := strings.Split(line, "\x1f")
 		for x, c := range e.s.rows[y] {
@@ -158,16 +191,12 @@ func (e *editor) check(step string) {
 				continue // half of a wide character under a floating window is drawn as a blank
 			}
 			if x < len(want) && got != want[x] {
-				if wrong++; wrong <= 3 {
-					e.t.Errorf("%s: row %d column %d is %q, Neovim has %q", step, y, x, got, want[x])
-				}
+				wrong = append(wrong, fmt.Sprintf("row %d column %d is %q, Neovim has %q", y, x, got, want[x]))
 				break
 			}
 		}
 	}
-	if wrong > 3 {
-		e.t.Errorf("%s: %d rows are wrong", step, wrong)
-	}
+	return wrong
 }
 
 const khmerLine = "ភាសាខ្មែរជាភាសាផ្លូវការរបស់ប្រទេសកម្ពុជា ស្ត្រី និងកុមារ កំពុងរៀនអក្សរ ៤៣ ក្នុងសាលារៀនភ្នំពេញ កេរ្តិ៍ឈ្មោះល្អ "
@@ -224,7 +253,11 @@ func (e *editor) checkExact(step string) {
 		if _, at := e.s.layout(row); at[len(row)] != len(row) {
 			e.t.Errorf("%s: row %d is %d columns wide: %q", step, y, at[len(row)], show(e.s, y))
 		}
+		double := slices.ContainsFunc(row, func(c Cell) bool { return c.width == 2 && startsWithKhmer(c.text) })
 		for x, c := range e.s.origins[y].cells {
+			if double && (row[x].width == 0 || khmer.IsPiece(row[x].text)) {
+				continue // part of a word, which may stand a column to the left
+			}
 			if want := row[x]; !startsWithKhmer(want.text) && !same(Cell{want.text, want.width, Style{}}, Cell{c.text, c.width, Style{}}) {
 				e.t.Errorf("%s: row %d column %d shows %q, want %q", step, y, x, c.text, want.text)
 				break
@@ -245,6 +278,38 @@ func TestNeovimPluginKeepsColumns(t *testing.T) {
 				e.checkExact(fmt.Sprintf("after %q", keys))
 			}
 		})
+	}
+}
+
+// Neovim 0.13 counts two columns for groups such as ខ្មែ and វា. setcellwidths makes older
+// versions do the same for these letters, so the test means the same in all of them.
+func TestNeovimTwoColumnGroups(t *testing.T) {
+	const line = "ខ្មែន លោង វាខ្មែន វាន់ វា| កាស្ត្រី ក្រោង \\\"វា\\\", លោវាលោ end "
+	for name, set := range map[string]string{"wrap": "wrap", "linebreak": "wrap linebreak", "nowrap": "nowrap"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			args := append(plugin(t), "-c", "call setcellwidths([[0x1780,0x1781,2],[0x179B,0x179C,2]])", "-c", "set number "+set,
+				"-c", `call setline(1, map(range(40), 'v:val . " `+line+line+`"'))`, "-c", "vsplit")
+			e := startEditor(t, 101, 24, "2026", args...)
+			if got := strings.TrimSpace(e.ask(`strwidth("ខ្មែ") . strwidth("ស្ត្រី")`)); got != "21" {
+				t.Fatalf("widths are %s, want 21", got)
+			}
+			e.checkExact("start")
+			for _, keys := range []string{"\x05\x05", "\x04", "\x15", "7zl", "0", "Aខ្មែវា", "\x1b", "0wiលោ", "\x1b", "x", "u", "dd", ":vert resize 37\r", "v5jh", "\x1b", "G", "gg"} {
+				e.keys(keys)
+				e.checkExact(fmt.Sprintf("after %q", keys))
+			}
+		})
+	}
+}
+
+// Neovim does not ask Apple's Terminal about letter groups, so the plugin turns them on.
+func TestNeovimInAppleTerminal(t *testing.T) {
+	e := startEditor(t, 120, 30, "apple", append(plugin(t), "-c", "set nowrap number", "-c", "topleft 30vnew", "-c", "wincmd l", khmerFile(t))...)
+	e.checkExact("start")
+	for _, keys := range []string{"\x05\x05\x05", "\x04", "10zl", "0", "G", "gg"} {
+		e.keys(keys)
+		e.checkExact(fmt.Sprintf("after %q", keys))
 	}
 }
 

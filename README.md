@@ -87,6 +87,8 @@ columns each joined letter group takes, so wrapped lines, splits, floating windo
 cursor and the mouse fit the text. It only adds virtual text; your files do not change. It
 sleeps outside khmer-font and in graphical Neovims.
 
+- Neovim 0.13 counts two columns for some groups that are drawn in one, such as `វា`. The
+  spare column stands behind the word.
 - Turn it off with `vim.g.khmer_font = false` in your `init.lua`.
 - Installed Neovim after khmer-font? Type `khmer-font setup`.
 - Neovim over SSH: copy `site/plugin/khmer-font.lua` and `widths.txt` to that computer,
