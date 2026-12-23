@@ -127,7 +127,8 @@ the same file.
 
 ### Release
 
-Push a tag. GitHub tests macOS, Linux and Windows first, then publishes the files.
+Push the commit, then a tag. GitHub publishes the files when that commit has passed all
+tests on macOS, Linux and Windows.
 
 ```bash
 git tag v0.2.0

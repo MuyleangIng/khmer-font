@@ -1,30 +1,57 @@
-# Push a tag such as v0.2.0 to publish a release. Tests must pass on every system first.
+# Push a tag such as v0.2.0 to publish a release. It waits until the "test" workflow has
+# passed on every system for exactly this commit, and stops if it failed.
 name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing tag to publish, such as v0.2.0
+        required: true
 permissions:
   contents: read
 concurrency: release
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
 jobs:
-  test:
-    uses: ./.github/workflows/test.yml
+  tested:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: The tag must look like v1.2.3
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - name: Wait for the tests of this commit
+        run: |
+          commit=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          while :; do
+            result=$(gh run list --workflow test.yml --commit "$commit" --limit 1 --json status,conclusion --jq '.[0] | .status + " " + .conclusion')
+            echo "tests of $commit: ${result:-not started}"
+            case $result in
+              "completed success") exit 0 ;;
+              completed*) echo "::error::The tests did not pass."; exit 1 ;;
+            esac
+            sleep 20
+          done
   publish:
-    needs: test
+    needs: tested
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: The tag must look like v1.2.3
-        run: '[[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
-      - run: tools/release.sh "${GITHUB_REF_NAME#v}"
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - run: tools/release.sh "${TAG#v}"
+      - run: gh release create "$TAG" dist/* --verify-tag --generate-notes
   # Install the published release with the commands from the README.
   verify:
     needs: publish
@@ -40,7 +67,7 @@ jobs:
         run: |
           curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh" | sh
           kf=$HOME/.local/share/khmer-font/bin/khmer-font
-          test "v$("$kf" version)" = "$GITHUB_REF_NAME"
+          test "v$("$kf" version)" = "$TAG"
           "$kf" update
           "$kf" uninstall --yes
       - name: Windows
@@ -49,7 +76,7 @@ jobs:
         run: |
           irm "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/install.ps1" | iex
           $kf = "$env:LOCALAPPDATA\khmer-font\bin\khmer-font.exe"
-          if ("v$(& $kf version)" -ne $env:GITHUB_REF_NAME) { throw 'wrong version' }
+          if ("v$(& $kf version)" -ne $env:TAG) { throw 'wrong version' }
           & $kf update
           & $kf uninstall --yes
           if ($LASTEXITCODE -ne 0) { throw 'uninstall failed' }
