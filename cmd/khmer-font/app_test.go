@@ -93,6 +93,21 @@ func TestOnOffAndUninstall(t *testing.T) {
 	}
 }
 
+func TestSetupWithLockedSettings(t *testing.T) {
+	a := tempApp(t)
+	locked := filepath.Join(a.home, "locked")
+	must(t, os.Mkdir(locked, 0o500))
+	t.Setenv("ZDOTDIR", locked)
+	if os.WriteFile(filepath.Join(locked, "x"), nil, 0o600) == nil {
+		t.Skip("this user can write everywhere")
+	}
+	a.On = true
+	must(t, a.setup(false, readyText))
+	if a.On {
+		t.Error("it cannot start by itself")
+	}
+}
+
 func TestUpdate(t *testing.T) {
 	a := tempApp(t)
 	program := []byte("#!/bin/sh\necho \"$@\" > \"$HOME/ran\"\n")

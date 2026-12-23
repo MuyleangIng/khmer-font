@@ -401,8 +401,9 @@ func (a *app) setup(ask bool, ready string) error {
 
 func (a *app) autostart(on bool) error {
 	on, err := setStartup(a.home, a.program(), on)
-	if err != nil {
-		return err
+	if err != nil { // the font is fine, so tell the user what is left instead of failing
+		fmt.Printf("%s Your terminal settings could not be changed: %v\n  Join Khmer in one window with: %s run\n", paint("1;33", "!"), err, a.program())
+		on = false
 	}
 	a.On = on
 	return a.save()
