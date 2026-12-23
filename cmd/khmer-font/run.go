@@ -32,6 +32,17 @@ type child interface {
 	busy() bool // a shell inside runs a program
 }
 
+// windowSize waits a moment for programs that open a terminal first and size it later.
+func windowSize() (cols, rows int, err error) {
+	for try := 0; try < 10; try++ {
+		if cols, rows, err = term.GetSize(int(os.Stdout.Fd())); err != nil || cols > 1 && rows > 0 {
+			return cols, rows, err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return 80, 24, nil // watchSize corrects it as soon as the real size is known
+}
+
 // run starts a command, or the user's shell, with its Khmer joined.
 func run(args []string) (int, error) {
 	if os.Getenv(insideKey) != "" {
@@ -40,7 +51,7 @@ func run(args []string) (int, error) {
 	if name := cannotDraw(os.Getenv); name != "" {
 		return 1, fmt.Errorf("%s cannot show the Khmer font. Try GNOME Terminal, Konsole, kitty or Alacritty", name)
 	}
-	cols, rows, err := term.GetSize(int(os.Stdout.Fd()))
+	cols, rows, err := windowSize()
 	if err != nil || !term.IsTerminal(int(os.Stdin.Fd())) {
 		return 1, errors.New("run needs a terminal window")
 	}

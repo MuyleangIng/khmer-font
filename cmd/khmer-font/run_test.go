@@ -50,11 +50,16 @@ func testProgram() {
 // session runs khmer-font in a real terminal session and returns all it drew.
 func session(t *testing.T, keys map[string]string, args ...string) (drawn string, code int) {
 	t.Helper()
+	return sizedSession(t, 80, 24, keys, args...)
+}
+
+func sizedSession(t *testing.T, cols, rows int, keys map[string]string, args ...string) (drawn string, code int) {
+	t.Helper()
 	self, err := os.Executable()
 	must(t, err)
 	t.Setenv("KHMER_FONT_TEST", "converter")
 	t.Setenv("TERM", "xterm-256color")
-	c, err := startChild(append([]string{self, "run", self}, args...), 80, 24)
+	c, err := startChild(append([]string{self, "run", self}, args...), cols, rows)
 	must(t, err)
 	output := make(chan string, 64)
 	go func() {

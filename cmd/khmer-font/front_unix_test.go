@@ -142,3 +142,10 @@ func TestPromptMarks(t *testing.T) {
 		t.Error("other terminals must not get marks")
 	}
 }
+
+func TestWindowWithoutASize(t *testing.T) {
+	drawn, code := sizedSession(t, 0, 0, nil, "print")
+	if !strings.Contains(drawn, "abc") || strings.Contains(drawn, "panic") || code != 7 {
+		t.Errorf("code %d, drawn %q", code, drawn)
+	}
+}
