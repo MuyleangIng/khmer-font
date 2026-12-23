@@ -81,7 +81,7 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 			stop := x
 			var text []rune
 			var owner []int
-			for ; stop < n && (startsWithKhmer(row[stop].text) || stop > x && row[stop].width == 0); stop++ {
+			for ; stop < n && (startsWithKhmer(row[stop].text) || stop > x && row[stop].width == 0 && row[stop-1].width == 2); stop++ {
 				for _, r := range row[stop].text {
 					text, owner = append(text, r), append(owner, stop)
 				}

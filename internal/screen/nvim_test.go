@@ -426,7 +426,7 @@ func TestNeovimPluginPieces(t *testing.T) {
 				g = append(g, marks[random.Intn(len(marks))])
 			}
 		}
-		groups, want = append(groups, string(g)), append(want, string(khmer.Pieces(g)[1:]))
+		groups, want = append(groups, string(g)), append(want, string(khmer.Pieces(g)))
 	}
 	dir := t.TempDir()
 	input, script := filepath.Join(dir, "groups"), filepath.Join(dir, "script.lua")
@@ -454,7 +454,7 @@ for i = 1, vim.api.nvim_buf_line_count(0) do
   end
   local pos = 0
   for g in vim.fn.getline(i):gmatch("(%%S+) ") do
-    out[#out + 1] = at[pos + #g] or ""
+    out[#out + 1] = vim.api.nvim_strwidth(g) .. "\t" .. (at[pos + #g] or "")
     pos = pos + #g + 1
   end
 end
@@ -472,10 +472,13 @@ vim.fn.writefile(out, %q)
 	if len(lines) != len(want) {
 		t.Fatalf("%d results for %d groups", len(lines), len(want))
 	}
-	for i, got := range lines {
-		if got != want[i] {
+	for i, line := range lines {
+		width, got, _ := strings.Cut(line, "\t") // Neovim itself gives this many columns
+		own, _ := strconv.Atoi(width)
+		all := []rune(want[i])
+		if missing := string(all[min(own, len(all)):]); own < 1 || got != missing {
 			if wrong++; wrong < 6 {
-				t.Errorf("%q: the plugin adds %q, want %q", groups[i], got, want[i])
+				t.Errorf("%q: the plugin adds %q, want %q", groups[i], got, missing)
 			}
 		}
 	}

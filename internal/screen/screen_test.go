@@ -278,3 +278,14 @@ func TestGroupsAreForgottenAfterTheEditor(t *testing.T) {
 		t.Errorf("clusters %t, cursor %d, want 3", s.clusters, s.x)
 	}
 }
+
+// Nothing stacks under punctuation or Latin letters, as in Unicode and Neovim 0.12.
+func TestStacksOnlyUnderLetters(t *testing.T) {
+	s := New(40, 4, "mac")
+	s.Write([]byte("\x1b[?2027h។\u17d2កេc\u17d2កស\u17d2ត"))
+	for x, want := range []string{"។\u17d2", "កេ", "c\u17d2", "ក", "ស\u17d2ត"} {
+		if got := s.rows[0][x].text; got != want {
+			t.Errorf("column %d is %q, want %q", x, got, want)
+		}
+	}
+}

@@ -142,7 +142,8 @@ select.
 | GNOME Terminal, Konsole, Xfce Terminal, kitty, Alacritty (Debian) | work without extra settings |
 | xterm and the Linux text console | cannot use a second font; khmer-font stays off there |
 | Shells: zsh, bash, fish | work |
-| Neovim 0.12 in kitty, macOS | works; automatic tests compare every cell with the screen of a real Neovim |
+| Neovim 0.12 in kitty, macOS | works |
+| Neovim 0.12 and 0.13 | automatic tests compare every cell with the screen of a real Neovim |
 | Windows 11 and Server, PowerShell 5 and 7 | install, joining and typing pass automatic tests; nobody looked at it on a real screen yet |
 | iTerm2, Ghostty, WezTerm, Warp | not checked |
 

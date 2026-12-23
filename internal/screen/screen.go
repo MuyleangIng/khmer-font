@@ -338,7 +338,9 @@ func (s *Screen) sameCluster(r rune) bool {
 	}
 	// Signs that stack the next letter, since Unicode 15.1 and 16.
 	if last, _ := utf8.DecodeLastRuneInString(strings.TrimRight(text, "\u200d")); strings.ContainsRune(stackers, last) {
-		return unicode.In(r, stacked...) && unicode.IsLetter(r)
+		stacks := func(r rune) bool { return unicode.In(r, stacked...) && unicode.IsLetter(r) }
+		first, _ := utf8.DecodeRuneInString(text) // Neovim 0.13 stacks also under other characters
+		return stacks(r) && (stacks(first) || s.double)
 	}
 	if khmer.Is(r) {
 		return false

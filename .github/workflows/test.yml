@@ -29,6 +29,23 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Every system builds
         run: tools/release.sh 0.0.1
+  neovim:
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [v0.12.6, v0.13.0]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Get Neovim
+        run: |
+          curl -fsSL --retry 5 "https://github.com/neovim/neovim/releases/download/${{ matrix.version }}/nvim-linux-x86_64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
+      - run: nvim --version | head -1
+      - run: go test -v -run Neovim ./internal/screen
   test:
     strategy:
       fail-fast: false
