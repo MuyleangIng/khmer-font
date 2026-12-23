@@ -48,6 +48,7 @@ No administrator rights are needed. The download is checked before it runs.
 | `khmer-font on`, `off` | join Khmer in every new window, or not |
 | `khmer-font run [command]` | join Khmer in this window only |
 | `khmer-font copy` | repair Khmer text you copied with the mouse |
+| `khmer-font decode` | repair text from a pipe or file: `khmer-font decode < copied.txt` |
 | `khmer-font status` | show your choices |
 | `khmer-font report` | what to send us when something is wrong; it sends nothing itself |
 | `khmer-font update` | get the newest version |
@@ -102,6 +103,19 @@ cause that question. It still comes when something else is running, so no work i
 
 The first version of every changed settings file is kept as `<file>.before-khmer-font`.
 `khmer-font uninstall` undoes all of it.
+
+### Copy real Khmer in kitty
+
+[`extras/kitty/khmer_copy.py`](extras/kitty/khmer_copy.py) copies the selected text as normal
+Khmer, so you can paste it anywhere without `khmer-font copy`. Put the file in
+`~/.config/kitty/` and add this to `kitty.conf`:
+
+```
+map ctrl+shift+c kitten khmer_copy.py
+```
+
+With `copy_on_select` on, selecting alone still copies the pieces. Press the shortcut after you
+select.
 
 ## Checked
 
