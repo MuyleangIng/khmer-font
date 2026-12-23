@@ -84,6 +84,7 @@ terminal's settings. For kitty: `symbol_map U+100000-U+10FFFD Khmer Cells`.
 | --- | --- |
 | macOS, Linux | your user font folder, a marked block in `.zshrc`, `.bash_profile`, `.bashrc` or `config.fish`, files in `~/.local/share/khmer-font` |
 | Windows | your user fonts, your user PATH, a Windows Terminal add-on, files in `%LOCALAPPDATA%\khmer-font` |
+| macOS Terminal | khmer-font and your shell are added to the programs it may close without asking; it still asks when something else runs |
 | VS Code | the font is added to `terminal.integrated.fontFamily` |
 
 The first version of every changed settings file is kept as `<file>.before-khmer-font`.

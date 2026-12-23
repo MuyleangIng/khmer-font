@@ -21,6 +21,10 @@ type config struct {
 	Size string `json:"size"`
 	Own  bool   `json:"own,omitempty"` // Font is the user's own file
 	On   bool   `json:"on"`            // start in every new window
+
+	// What we added to the settings of macOS Terminal, to undo it.
+	QuietShell    string   `json:"quietShell,omitempty"`
+	QuietProfiles []string `json:"quietProfiles,omitempty"`
 }
 
 const readyText = "khmer-font is ready"
@@ -402,7 +406,7 @@ func (a *app) setup(ask bool, ready string) error {
 	}
 	if ask {
 		c, err := a.pickFont("Choose a Khmer font", known())
-		if err == nil && c != a.config {
+		if err == nil && (c.Font != a.Font || c.Own != a.Own) {
 			err = a.build(c)
 		}
 		if err != nil && err != errStopped {
@@ -432,6 +436,11 @@ func (a *app) autostart(on bool) error {
 		on = false
 	}
 	a.On = on
+	if on {
+		if err := a.closeQuietly(); err != nil {
+			fmt.Println("! Terminal will still ask before it closes a window with khmer-font.")
+		}
+	}
 	return a.save()
 }
 
@@ -450,6 +459,9 @@ func (a *app) uninstall(ask bool) error {
 	}
 	if err := clearStartup(a.home, a.program()); err != nil {
 		return err
+	}
+	if err := a.undoCloseQuietly(); err != nil {
+		fmt.Println("! \"khmer-font\" stays in Terminal > Settings > Profiles > Shell. You can remove it there.")
 	}
 	if err := removeProgram(a.program()); err != nil {
 		return err
