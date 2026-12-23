@@ -6,8 +6,10 @@ Set-Location (Join-Path $PSScriptRoot '..')
 $server = Start-Process python -ArgumentList '-m http.server 8479 --bind 127.0.0.1 --directory dist' -PassThru -WindowStyle Hidden
 function Check($ok, $what) { if (-not $ok) { throw "FAILED: $what" }; Write-Host "ok: $what" }
 try {
-  Start-Sleep 2
   $env:KHMER_FONT_DOWNLOADS = 'http://127.0.0.1:8479'
+  foreach ($try in 1..60) { # slow computers need a moment
+    try { Invoke-WebRequest -UseBasicParsing "$env:KHMER_FONT_DOWNLOADS/checksums.txt" | Out-Null; break } catch { Start-Sleep 1 }
+  }
   $before = [Environment]::GetEnvironmentVariable('Path', 'User')
   Get-Content -Raw install.ps1 | Invoke-Expression
   $kf = Join-Path $env:LOCALAPPDATA 'khmer-font\bin\khmer-font.exe'
