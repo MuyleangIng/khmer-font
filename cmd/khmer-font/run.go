@@ -32,6 +32,7 @@ type child interface {
 	Hangup()
 	busy() bool // a shell inside runs a program
 	program() string
+	folder() string // where the shell or program in front works, or ""
 }
 
 // windowSize waits a moment for programs that open a terminal first and size it later.
@@ -194,6 +195,10 @@ func run(args []string) (int, error) {
 			check(prompt)
 		case <-look.C:
 			check(false)
+			// Terminals open new tabs and splits in our folder, so go where the user is.
+			if dir := inner.folder(); dir != "" {
+				os.Chdir(dir)
+			}
 		case result = <-exited: // a background job may keep the output open
 			giveUp = time.After(200 * time.Millisecond)
 			exited = nil

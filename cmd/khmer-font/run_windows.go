@@ -337,3 +337,6 @@ func cursorAfter(out windows.Handle, text string) int {
 	fmt.Print("\r        \r")
 	return int(info.CursorPosition.X)
 }
+
+// folder is unknown here: Windows Terminal is told by the shell itself.
+func (c *winChild) folder() string { return "" }

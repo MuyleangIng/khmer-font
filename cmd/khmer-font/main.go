@@ -24,6 +24,7 @@ const usage = `khmer-font: joined Khmer in your terminal
   khmer-font on | off         join Khmer in every new window, or not
   khmer-font run [command]    join Khmer in this window only
   khmer-font copy             repair Khmer text you copied with the mouse
+  khmer-font decode           repair text from a pipe or file: khmer-font decode < file
   khmer-font status           show your choices
   khmer-font report           get help: what to send when something is wrong
   khmer-font update           get the newest version
