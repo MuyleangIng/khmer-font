@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 )
 
@@ -76,6 +78,19 @@ func (c unixChild) Wait() (int, error) {
 		return exit.ExitCode(), nil
 	}
 	return 0, nil
+}
+
+// folder reads /proc, so it knows the answer on Linux and returns "" elsewhere.
+func (c unixChild) folder() string {
+	group, err := unix.IoctlGetInt(int(c.File.Fd()), unix.TIOCGPGRP)
+	if err != nil || group <= 0 {
+		return ""
+	}
+	dir, err := os.Readlink(fmt.Sprintf("/proc/%d/cwd", group))
+	if err != nil {
+		return ""
+	}
+	return dir
 }
 
 // Hangup tells the programs inside that their window closed, as a terminal does.
