@@ -161,7 +161,7 @@ func (a *app) use(c config) error {
 	if err := a.build(c); err != nil {
 		return err
 	}
-	showRestart(fmt.Sprintf("%s is installed, size %s", c.Font, c.Size))
+	showRestart(fmt.Sprintf("%s is installed, size %s", c.Font, c.Size), "")
 	return nil
 }
 
@@ -428,7 +428,11 @@ func (a *app) setup(ask bool, ready string) error {
 	if err := a.autostart(a.On); err != nil {
 		return err
 	}
-	showRestart(fmt.Sprintf("%s: %s, size %s", ready, a.Font, a.Size))
+	news := ""
+	if ready != readyText {
+		news = "https://github.com/MuyleangIng/khmer-font/releases/tag/v" + version
+	}
+	showRestart(fmt.Sprintf("%s: %s, size %s", ready, a.Font, a.Size), news)
 	return nil
 }
 

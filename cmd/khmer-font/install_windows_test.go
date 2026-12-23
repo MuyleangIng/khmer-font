@@ -92,7 +92,7 @@ func TestInstallUpdateUninstall(t *testing.T) {
 	z.Close()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		if q.URL.Path == "/checksums.txt" {
-			fmt.Fprintf(w, "version 9.9\n%s  %s\n", sum, programFile())
+			fmt.Fprintf(w, "version 9.9.0\n%s  %s\n", sum, programFile())
 			return
 		}
 		w.Write(packed.Bytes())

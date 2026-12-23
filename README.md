@@ -61,7 +61,14 @@ first. Type to search:
 
 ![The font menu with a preview of each Khmer font](docs/fonts.png)
 
-### Restart after changing the font or size
+### Update
+
+`khmer-font update` shows each step: it looks for a new version, downloads it with a progress
+bar, checks that the download is complete, installs it, and prepares your font again. Your
+font, size and settings stay. At the end restart the terminal; on a Mac, khmer-font offers to
+do that for you. It never goes back to an older version.
+
+### Restart after changing the font or size, or after an update
 
 The last message shows the steps for the terminal you use:
 

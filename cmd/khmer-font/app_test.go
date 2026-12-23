@@ -145,15 +145,22 @@ func TestUpdate(t *testing.T) {
 	if a.update() == nil || !same() {
 		t.Error("nothing is published, so update must stop")
 	}
-	list = "version " + version + "\n" + sum + "  " + programFile() + "\n"
+	was := version
+	version = "0.4.1"
+	defer func() { version = was }()
+	list = "version 0.4.1\n" + sum + "  " + programFile() + "\n"
 	if must(t, a.update()); !same() {
 		t.Error("the newest version was replaced")
 	}
-	list = "version 9.9\n" + strings.Repeat("0", 64) + "  " + programFile() + "\n"
+	list = "version 0.4.0\n" + sum + "  " + programFile() + "\n"
+	if must(t, a.update()); !same() {
+		t.Error("the update went back to an older version")
+	}
+	list = "version 9.9.0\n" + strings.Repeat("0", 64) + "  " + programFile() + "\n"
 	if a.update() == nil || !same() {
 		t.Error("a damaged download must be refused")
 	}
-	list = "version 9.9\n" + sum + "  " + programFile() + "\n"
+	list = "version 9.9.0\n" + sum + "  " + programFile() + "\n"
 	must(t, a.update())
 	if !bytes.Equal(program, read(t, a.program())) || string(read(t, filepath.Join(a.home, "ran"))) != "setup --updated\n" {
 		t.Error("the new version was not installed and started")
@@ -161,5 +168,16 @@ func TestUpdate(t *testing.T) {
 	t.Setenv("KHMER_FONT_DOWNLOADS", "http://example.com")
 	if a.update() == nil {
 		t.Error("unsafe addresses must be refused")
+	}
+}
+
+func TestNewer(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"0.4.1", "0.4.0", true}, {"0.10.0", "0.9.9", true}, {"1.0.0", "0.99.99", true}, {"0.4.1", "0.4.1", false}, {"0.4.0", "0.4.1", false}, {"0.4.1", "dev", true}, {"", "0.4.1", false}} {
+		if newer(c.a, c.b) != c.want {
+			t.Errorf("newer(%q, %q) is %t", c.a, c.b, !c.want)
+		}
 	}
 }

@@ -97,9 +97,9 @@ func paint(code, text string) string {
 func done(text string) { fmt.Println(paint("1;32", "✓") + " " + text) }
 
 // showRestart is the last thing a user sees after a change that needs a restart.
-func showRestart(change string) {
+func showRestart(change, news string) {
 	g := detect(os.Getenv, runtime.GOOS)
-	showSteps(change, g, append(g.steps, "Check it with: "+paint("1;36", "khmer-font preview")))
+	showSteps(change, news, g, append(g.steps, "Check it with: "+paint("1;36", "khmer-font preview")))
 	if g.extra != "" {
 		fmt.Printf("  %s\n\n", paint("2", g.extra))
 	}
@@ -131,14 +131,17 @@ func showRemoved() {
 	if os.Getenv("SSH_CONNECTION") != "" {
 		g = guide{"this connection", []string{"Type exit to leave this server.", "Connect to it again."}, ""}
 	}
-	showSteps("khmer-font is removed: the program, its fonts and its settings", g, g.steps)
+	showSteps("khmer-font is removed: the program, its fonts and its settings", "", g, g.steps)
 	defer offerRestart(g.name)
 	fmt.Printf("  Until then this window can show boxes instead of Khmer.\n  Tell us what went wrong: %s\n\n", issues)
 }
 
-func showSteps(change string, g guide, steps []string) {
+func showSteps(change, news string, g guide, steps []string) {
 	fmt.Println()
 	done(paint("1", change))
+	if news != "" {
+		fmt.Printf("  What is new: %s\n", paint("36", news))
+	}
 	fmt.Printf("\n%s %s\n", paint("1;30;43", " LAST STEP "), paint("1;33", "Restart "+g.name))
 	fmt.Printf("%s\n\n", joined("សូមបិទកម្មវិធីនេះទាំងស្រុង រួចបើកវាឡើងវិញ"))
 	for i, step := range steps {

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 
 	"khmer-font/internal/web"
@@ -24,7 +25,8 @@ var version = "dev" // set by tools/release.sh
 // downloads is where new versions are published.
 const downloads = "https://github.com/MuyleangIng/khmer-font/releases/latest/download"
 
-func fetch(address string, limit int64) ([]byte, error) {
+// fetch downloads a file. progress, when given, hears how much has arrived.
+func fetch(address string, limit int64, progress func(done, total int64)) ([]byte, error) {
 	req, err := http.NewRequest("GET", address, nil)
 	if err != nil {
 		return nil, err
@@ -40,11 +42,39 @@ func fetch(address string, limit int64) ([]byte, error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("the download page answered %s", res.Status)
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err == nil && int64(len(data)) > limit {
-		err = errors.New("the download is too large")
+	var data bytes.Buffer
+	from := io.LimitReader(res.Body, limit+1)
+	for {
+		n, err := io.CopyN(&data, from, 64<<10)
+		if progress != nil && n > 0 {
+			progress(int64(data.Len()), res.ContentLength)
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, errors.New("the download stopped, please try again")
+		}
 	}
-	return data, err
+	if int64(data.Len()) > limit {
+		return nil, errors.New("the download is too large")
+	}
+	return data.Bytes(), nil
+}
+
+// newer reports whether version a is newer than b. A version that is not a number, such as
+// a test build, counts as old.
+func newer(a, b string) bool {
+	parse := func(v string) (n [3]int, ok bool) {
+		count, _ := fmt.Sscanf(v, "%d.%d.%d", &n[0], &n[1], &n[2])
+		return n, count == 3
+	}
+	x, okA := parse(a)
+	y, okB := parse(b)
+	if !okA || !okB {
+		return okA
+	}
+	return slices.Compare(x[:], y[:]) > 0
 }
 
 func programFile() string {
@@ -82,24 +112,37 @@ func (a *app) update() error {
 		}
 		from = other
 	}
-	list, err := fetch(from+"/checksums.txt", 1<<20)
-	if err != nil {
-		return err
-	}
-	latest, sum := readRelease(list, programFile())
-	if latest == "" || sum == "" {
-		return fmt.Errorf("the newest version has no file for %s %s", runtime.GOOS, runtime.GOARCH)
-	}
-	if latest == version {
-		done("You have the newest version, " + version)
-		return nil
-	}
-	var data []byte
-	err = working(fmt.Sprintf("Downloading version %s (you have %s)", latest, version), func() error {
-		packed, err := fetch(from+"/"+programFile()+".gz", 200<<20)
+	fmt.Printf("\n%s\n\n", paint("1", "Updating khmer-font"))
+	var latest, sum string
+	err := working("Looking for a new version", func() error {
+		list, err := fetch(from+"/checksums.txt", 1<<20, nil)
 		if err != nil {
 			return err
 		}
+		latest, sum = readRelease(list, programFile())
+		if latest == "" || sum == "" {
+			return fmt.Errorf("the newest version has no file for %s %s", runtime.GOOS, runtime.GOARCH)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !newer(latest, version) {
+		done("You have the newest version, " + version)
+		fmt.Println()
+		return nil
+	}
+	fmt.Printf("  You have %s, the newest is %s\n", version, paint("1;36", latest))
+	var packed, data []byte
+	err = loading("Downloading "+latest, func(progress func(done, total int64)) (err error) {
+		packed, err = fetch(from+"/"+programFile()+".gz", 200<<20, progress)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	err = working("Checking that the download is complete and safe", func() error {
 		if z, err := gzip.NewReader(bytes.NewReader(packed)); err == nil {
 			data, _ = io.ReadAll(io.LimitReader(z, 400<<20))
 		}
