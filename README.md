@@ -30,7 +30,8 @@ Windows, in PowerShell:
 irm https://github.com/MuyleangIng/khmer-font/releases/latest/download/install.ps1 | iex
 ```
 
-Choose a font with the arrow keys, then restart your terminal as the last message says.
+Choose a font with the arrow keys, then restart your terminal. On a Mac, khmer-font can
+restart it for you.
 No administrator rights are needed. The download is checked before it runs.
 
 ## Use
@@ -39,6 +40,7 @@ No administrator rights are needed. The download is checked before it runs.
 | --- | --- |
 | `khmer-font` | open the menu |
 | `khmer-font font [name]` | choose a font, with previews |
+| `khmer-font list` | all fonts by name |
 | `khmer-font search [text]` | search all Khmer fonts on Google Fonts |
 | `khmer-font add FILE [BOLD]` | use your own TTF or OTF font |
 | `khmer-font size [size]` | `small`, `normal` or `large` Khmer letters |
@@ -50,8 +52,11 @@ No administrator rights are needed. The download is checked before it runs.
 | `khmer-font report` | what to send us when something is wrong; it sends nothing itself |
 | `khmer-font update` | get the newest version |
 | `khmer-font uninstall` | remove everything |
+| `khmer-font licenses` | the licenses of the fonts inside |
 
-28 fonts from Google Fonts are in the menu, with previews. Type to search:
+30 Khmer fonts are inside the program, so choosing one is instant and needs no internet.
+Popular ones such as Kantumruy Pro, Siemreap, Noto Sans Khmer and Khmer OS System come
+first. Type to search:
 
 ![The font menu with a preview of each Khmer font](docs/fonts.png)
 
@@ -121,7 +126,7 @@ go build -o bin/khmer-font ./cmd/khmer-font
 go test ./...
 ```
 
-`go run ./tools/previews` makes the menu previews again from the newest Google Fonts list.
+`go run ./tools/bundle KHMEROS_FOLDER` collects the newest fonts and makes the menu previews.
 `internal/khmer/pieces.txt` numbers the pieces: the program and installed fonts must use
 the same file.
 
@@ -142,9 +147,10 @@ git push origin v0.2.0
 
 The code is under the [MIT license](LICENSE).
 
-Fonts are not part of that license. They are downloaded from Google Fonts or added by you,
-and they keep their own licenses. Check the license before you share a converted font.
-The previews and the test font come from Google Fonts (`internal/cells/testdata/OFL.txt`).
+Fonts are not part of that license and keep their own. The program holds fonts from Google
+Fonts (SIL Open Font License) and Khmer OS fonts by Danh Hong and Open Forum of Cambodia
+(LGPL 2.1 or later). `khmer-font licenses` shows every text. Check the license before you
+share a converted font.
 The letter groups come from the Khmer word list of Unicode ICU
 (`internal/khmer/LICENSE-ICU`).
 

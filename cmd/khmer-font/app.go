@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"khmer-font/internal/bundle"
 	"khmer-font/internal/cells"
 	"khmer-font/internal/google"
 )
@@ -84,40 +85,56 @@ func (a *app) files(name string, own bool) (regular, bold string) {
 	return base + "-Regular.font", base + "-Bold.font"
 }
 
+// original returns the files of a font: from the bundle, the user's own, or Google Fonts.
+func (a *app) original(c config) (regular, bold []byte, err error) {
+	if !c.Own {
+		if regular, bold = bundle.Get(c.Font); regular != nil {
+			return regular, bold, nil
+		}
+	}
+	r, b := a.files(c.Font, c.Own)
+	if _, err := os.Stat(r); err != nil {
+		if c.Own {
+			return nil, nil, fmt.Errorf("the file of %s is missing, add it again", c.Font)
+		}
+		err := working("Downloading "+c.Font+" from Google Fonts", func() (err error) {
+			if regular, bold, err = google.Download(c.Font); err != nil {
+				return err
+			}
+			return writeAll(map[string][]byte{r: regular, b: bold})
+		})
+		return regular, bold, err
+	}
+	if regular, err = os.ReadFile(r); err != nil {
+		return nil, nil, err
+	}
+	bold, err = os.ReadFile(b)
+	return regular, bold, err
+}
+
 // build makes the terminal font from the chosen design and installs it.
 func (a *app) build(c config) error {
-	regular, bold := a.files(c.Font, c.Own)
-	if _, err := os.Stat(regular); err != nil {
-		if c.Own {
-			return fmt.Errorf("the file of %s is missing, add it again", c.Font)
-		}
-		fmt.Printf("Downloading %s from Google Fonts...\n", c.Font)
-		r, b, err := google.Download(c.Font)
-		if err != nil {
-			return err
-		}
-		if err := writeAll(map[string][]byte{regular: r, bold: b}); err != nil {
-			return err
-		}
+	regular, bold, err := a.original(c)
+	if err != nil {
+		return err
 	}
-	out := map[string][]byte{}
-	for file, style := range map[string]string{regular: "Regular", bold: "Bold"} {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return err
+	err = working(fmt.Sprintf("Preparing %s for your terminal", c.Font), func() error {
+		out := map[string][]byte{}
+		for style, data := range map[string][]byte{"Regular": regular, "Bold": bold} {
+			weight := 400
+			if style == "Bold" {
+				weight = 700
+			}
+			src, err := cells.Open(data, weight)
+			if err != nil {
+				return fmt.Errorf("%s: %w", c.Font, err)
+			}
+			src.Name = c.Font
+			out[style] = cells.Build(src, style == "Bold", cells.Sizes[c.Size], version)
 		}
-		weight := 400
-		if style == "Bold" {
-			weight = 700
-		}
-		src, err := cells.Open(data, weight)
-		if err != nil {
-			return fmt.Errorf("%s: %w", c.Font, err)
-		}
-		src.Name = c.Font
-		out[style] = cells.Build(src, style == "Bold", cells.Sizes[c.Size], version)
-	}
-	if err := installFonts(a.home, out); err != nil {
+		return installFonts(a.home, out)
+	})
+	if err != nil {
 		return err
 	}
 	a.config = c
@@ -155,9 +172,13 @@ func (a *app) own() (names []string) {
 	return
 }
 
+// known lists the fonts in the menu: the popular ones first, then the rest by name.
 func known() (names []string) {
-	for _, n := range cells.Names() {
-		if !strings.HasPrefix(n, "size:") {
+	for _, f := range bundle.List() {
+		names = append(names, f.Name)
+	}
+	for _, n := range cells.Names() { // fonts with a preview that are downloaded when chosen
+		if !strings.HasPrefix(n, "size:") && !slices.Contains(names, n) {
 			names = append(names, n)
 		}
 	}
@@ -178,8 +199,15 @@ func (a *app) pickFont(title string, google []string) (config, error) {
 	var items []item
 	var list []config
 	start := 0
+	popular := map[string]bool{}
+	for _, f := range bundle.List() {
+		popular[f.Name] = f.Popular
+	}
 	add := func(name string, own bool) {
 		label := name
+		if popular[name] && !own {
+			label = "★ " + name
+		}
 		if own {
 			label += " (your font)"
 		}
@@ -360,7 +388,7 @@ func (a *app) setup(ask bool, ready string) error {
 	if first {
 		a.On = startsAlready(a.home)
 	}
-	if err := a.installProgram(); err != nil {
+	if err := working("Installing khmer-font "+version, a.installProgram); err != nil {
 		return err
 	}
 	if err := a.build(a.config); err != nil {
@@ -370,8 +398,6 @@ func (a *app) setup(ask bool, ready string) error {
 	if _, err := os.Stat(filepath.Dir(settings)); err == nil {
 		if _, err := editFile(settings, addVSCodeFont); err != nil {
 			fmt.Printf("! VS Code not changed: %v\n  Add '%s' to terminal.integrated.fontFamily yourself.\n", err, family)
-		} else {
-			done("VS Code terminal font set")
 		}
 	}
 	if ask {
@@ -478,8 +504,42 @@ func (a *app) toggle(on bool) error {
 	return nil
 }
 
+func (a *app) list() {
+	for _, n := range a.own() {
+		fmt.Printf("  %-22s  your font\n", n)
+	}
+	inside := bundle.List()
+	for _, n := range known() {
+		i := slices.IndexFunc(inside, func(f bundle.Font) bool { return f.Name == n })
+		where := "ready, no internet needed"
+		if i < 0 {
+			where = "downloaded when you choose it"
+		}
+		mark := " "
+		if i >= 0 && inside[i].Popular {
+			mark = "★"
+		}
+		fmt.Printf("%s %-22s  %s  %s\n", mark, n, cells.Preview(n), where)
+	}
+	fmt.Println("\nUse one with: khmer-font font Siemreap")
+}
+
+func licenses() {
+	last := ""
+	for _, f := range bundle.List() {
+		fmt.Printf("%s (%s)\n", f.Name, f.Source)
+		if f.License != last {
+			fmt.Printf("\n%s\n%s\n\n", bundle.License(f), strings.Repeat("-", 70))
+		}
+		last = f.License
+	}
+}
+
 func (a *app) status() {
-	where := "Google Fonts"
+	where := "ready to use"
+	if r, _ := bundle.Get(a.Font); r == nil {
+		where = "Google Fonts"
+	}
 	if a.Own {
 		where = "your own file"
 	}

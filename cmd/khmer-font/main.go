@@ -16,6 +16,7 @@ const usage = `khmer-font: joined Khmer in your terminal
 
   khmer-font                  open the menu
   khmer-font font [name]      choose a font, for example: khmer-font font Battambang
+  khmer-font list             show all fonts by name
   khmer-font search [text]    search all Khmer fonts on Google Fonts
   khmer-font add FILE [BOLD]  use your own TTF or OTF font
   khmer-font size [size]      small, normal or large Khmer letters
@@ -27,6 +28,7 @@ const usage = `khmer-font: joined Khmer in your terminal
   khmer-font report           get help: what to send when something is wrong
   khmer-font update           get the newest version
   khmer-font uninstall        remove everything
+  khmer-font licenses         show the licenses of the fonts inside
 `
 
 const insideKey = "KHMER_FONT_ACTIVE"
@@ -61,6 +63,9 @@ func dispatch(args []string) (int, error) {
 	case "version", "--version":
 		fmt.Println(version)
 		return 0, nil
+	case "licenses":
+		licenses()
+		return 0, nil
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0, nil
@@ -84,6 +89,9 @@ func dispatch(args []string) (int, error) {
 		return 0, a.update()
 	case "status":
 		a.status()
+		return 0, nil
+	case "list", "fonts":
+		a.list()
 		return 0, nil
 	case "report":
 		a.report()

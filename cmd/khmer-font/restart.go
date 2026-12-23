@@ -103,8 +103,26 @@ func showRestart(change string) {
 	if g.extra != "" {
 		fmt.Printf("  %s\n\n", paint("2", g.extra))
 	}
+	defer offerRestart(g.name)
 	fmt.Printf("  Change font or size   %s\n  Something is wrong?   %s\n  Remove everything     %s\n\n",
 		paint("1;36", "khmer-font"), paint("1;36", "khmer-font report"), paint("1;36", "khmer-font uninstall"))
+}
+
+// offerRestart lets the user restart the terminal with one key, where that is safe.
+func offerRestart(name string) {
+	if !canReopen() || !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+		return
+	}
+	i, err := choose("Restart "+name+" now?", 0, "Yes, close all its windows and open it again", "Later, I will do it myself")
+	if err != nil || i != 0 {
+		return
+	}
+	if err := reopen(); err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(paint("1;36", "Restarting "+name+"..."))
+	fmt.Println("If it asks about running programs, save your work first, then confirm.")
 }
 
 // showRemoved is the last thing a user sees after uninstalling.
@@ -114,6 +132,7 @@ func showRemoved() {
 		g = guide{"this connection", []string{"Type exit to leave this server.", "Connect to it again."}, ""}
 	}
 	showSteps("khmer-font is removed: the program, its fonts and its settings", g, g.steps)
+	defer offerRestart(g.name)
 	fmt.Printf("  Until then this window can show boxes instead of Khmer.\n  Tell us what went wrong: %s\n\n", issues)
 }
 

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -84,12 +86,16 @@ func TestInstallUpdateUninstall(t *testing.T) {
 	program := read(t, a.program()) // the "new version" is this test program, which only prints
 	program = append(program, 0)
 	sum := fmt.Sprintf("%x", sha256.Sum256(program))
+	packed := new(bytes.Buffer)
+	z := gzip.NewWriter(packed)
+	z.Write(program)
+	z.Close()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		if q.URL.Path == "/checksums.txt" {
 			fmt.Fprintf(w, "version 9.9\n%s  %s\n", sum, programFile())
 			return
 		}
-		w.Write(program)
+		w.Write(packed.Bytes())
 	}))
 	defer server.Close()
 	t.Setenv("KHMER_FONT_DOWNLOADS", server.URL)

@@ -25,10 +25,17 @@
   $temp = Join-Path ([IO.Path]::GetTempPath()) ('khmer-font-' + [Guid]::NewGuid())
   New-Item -ItemType Directory $temp | Out-Null
   try {
-    Write-Host 'Downloading khmer-font (about 10 MB)...'
+    Write-Host ''
+    Write-Host '  khmer-font' -ForegroundColor Cyan
+    Write-Host '  Downloading (about 6 MB)...'
     $program = Join-Path $temp 'khmer-font.exe'
     $list = Join-Path $temp 'checksums.txt'
-    Get-File "$from/$file" $program
+    Get-File "$from/$file.gz" "$program.gz"
+    $packed = New-Object IO.Compression.GZipStream([IO.File]::OpenRead("$program.gz"), [IO.Compression.CompressionMode]::Decompress)
+    $plain = [IO.File]::Create($program)
+    $packed.CopyTo($plain)
+    $plain.Close()
+    $packed.Close()
     Get-File "$from/checksums.txt" $list
     $want = Get-Content $list | ForEach-Object { $p = $_ -split '\s+'; if ($p[1] -eq $file) { $p[0] } }
     if (-not $want -or (Get-FileHash $program -Algorithm SHA256).Hash -ne $want) {

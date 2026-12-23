@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -93,13 +94,22 @@ func (a *app) update() error {
 		done("You have the newest version, " + version)
 		return nil
 	}
-	fmt.Printf("Updating %s to %s...\n", version, latest)
-	data, err := fetch(from+"/"+programFile(), 200<<20)
+	var data []byte
+	err = working(fmt.Sprintf("Downloading version %s (you have %s)", latest, version), func() error {
+		packed, err := fetch(from+"/"+programFile()+".gz", 200<<20)
+		if err != nil {
+			return err
+		}
+		if z, err := gzip.NewReader(bytes.NewReader(packed)); err == nil {
+			data, _ = io.ReadAll(io.LimitReader(z, 400<<20))
+		}
+		if got := sha256.Sum256(data); hex.EncodeToString(got[:]) != sum {
+			return errors.New("the download is damaged, nothing was changed")
+		}
+		return nil
+	})
 	if err != nil {
 		return err
-	}
-	if got := sha256.Sum256(data); hex.EncodeToString(got[:]) != sum {
-		return errors.New("the download is damaged, nothing was changed")
 	}
 	if err := os.MkdirAll(a.path("bin"), 0o755); err != nil {
 		return err

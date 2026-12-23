@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
@@ -112,13 +113,17 @@ func TestUpdate(t *testing.T) {
 	a := tempApp(t)
 	program := []byte("#!/bin/sh\necho \"$@\" > \"$HOME/ran\"\n")
 	sum := fmt.Sprintf("%x", sha256.Sum256(program))
+	packed := new(bytes.Buffer)
+	z := gzip.NewWriter(packed)
+	z.Write(program)
+	z.Close()
 	list := ""
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/checksums.txt" && list != "":
 			fmt.Fprint(w, list)
-		case r.URL.Path == "/"+programFile():
-			w.Write(program)
+		case r.URL.Path == "/"+programFile()+".gz":
+			w.Write(packed.Bytes())
 		default:
 			http.NotFound(w, r)
 		}

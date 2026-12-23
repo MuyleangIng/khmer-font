@@ -15,6 +15,8 @@ for target; do
 done
 cd dist
 if command -v sha256sum >/dev/null 2>&1; then sum=sha256sum; else sum='shasum -a 256'; fi
+# Small copies for the installers and updates; the plain files stay for version 0.2.
+for f in khmer-font-*; do gzip -9 -n -c "$f" > "$f.gz"; done
 { echo "version $version"; $sum khmer-font-* | sed "s/ \*/  /"; } > checksums.txt
 cp ../install.sh ../install.ps1 .
 cat checksums.txt
