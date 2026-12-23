@@ -1,0 +1,210 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"khmer-font/internal/khmer"
+	"khmer-font/internal/screen"
+
+	"golang.org/x/term"
+)
+
+// frame is how long to collect output before drawing.
+const frame = 4 * time.Millisecond
+
+// child is the program running inside the converter.
+type child interface {
+	io.ReadWriter
+	Resize(cols, rows int) error
+	Wait() (code int, err error) // returns when the program ends
+	Close() error
+}
+
+// run starts a command, or the user's shell, with its Khmer joined.
+func run(args []string) (int, error) {
+	if os.Getenv(insideKey) != "" {
+		return 1, errors.New("Khmer joining is already on in this window")
+	}
+	cols, rows, err := term.GetSize(int(os.Stdout.Fd()))
+	if err != nil || !term.IsTerminal(int(os.Stdin.Fd())) {
+		return 1, errors.New("run needs a terminal window")
+	}
+	if len(args) == 0 {
+		args = shell()
+	}
+	inner, err := startChild(args, cols, rows)
+	if err != nil {
+		return 1, err
+	}
+	defer inner.Close()
+	restore, err := rawTerminal()
+	if err != nil {
+		return 1, err
+	}
+	defer restore()
+
+	var mu sync.Mutex
+	s := screen.New(cols, rows, os.Getenv("KHMER_FONT_WIDTHS"))
+	s.Reply = func(answer string) { go inner.Write([]byte(answer)) }
+	fmt.Print(strings.Repeat("\n", rows-1) + "\x1b[H") // start on an empty screen, keep the old one in scrollback
+
+	stop := watchSize(func() {
+		c, r, err := term.GetSize(int(os.Stdout.Fd()))
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil || c < 2 || r < 1 || c == cols && r == rows {
+			return
+		}
+		cols, rows = c, r
+		s.Resize(c, r)
+		s.Flush()
+		os.Stdout.Write(s.Take())
+		inner.Resize(c, r)
+	})
+	defer stop()
+
+	go func() {
+		buf := make([]byte, 32<<10)
+		var rest []byte
+		for {
+			n, err := readKeys(buf)
+			if n > 0 {
+				mu.Lock()
+				var data []byte
+				data, rest = translateInput(append(rest, buf[:n]...), s)
+				mu.Unlock()
+				inner.Write(data)
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	chunks := make(chan []byte, 16)
+	go func() {
+		defer close(chunks)
+		for {
+			buf := make([]byte, 64<<10)
+			n, err := inner.Read(buf)
+			if n > 0 {
+				chunks <- buf[:n]
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	type end struct {
+		code int
+		err  error
+	}
+	exited := make(chan end, 1)
+	go func() {
+		code, err := inner.Wait()
+		exited <- end{code, err}
+	}()
+
+	draw := func(data []byte) {
+		mu.Lock()
+		defer mu.Unlock()
+		s.Write(data)
+		if data == nil {
+			s.Flush()
+		}
+		os.Stdout.Write(s.Take())
+	}
+	timer := time.NewTimer(time.Hour)
+	var result end
+	var giveUp <-chan time.Time
+	for open := true; open; {
+		select {
+		case data, ok := <-chunks:
+			if !ok {
+				if giveUp == nil {
+					result = <-exited
+				}
+				open = false
+				break
+			}
+			draw(data)
+			timer.Reset(frame)
+			if giveUp != nil { // still printing its last lines
+				giveUp = time.After(200 * time.Millisecond)
+			}
+		case <-timer.C:
+			draw(nil)
+		case result = <-exited: // a background job may keep the output open
+			giveUp = time.After(200 * time.Millisecond)
+			exited = nil
+		case <-giveUp:
+			open = false
+		}
+	}
+	draw(nil)
+	fmt.Print("\x1b[0m\x1b[?25h\x1b[?2004l\r\n")
+	return result.code, result.err
+}
+
+var mouse = regexp.MustCompile(`\x1b\[<(\d+);(\d+);(\d+)([Mm])`)
+
+// translateInput repairs pasted pieces and moves mouse clicks to the program's columns.
+// It returns an unfinished character at the end so it can join the next read.
+func translateInput(data []byte, s *screen.Screen) (ready, rest []byte) {
+	for i := 1; i <= 3 && i <= len(data); i++ {
+		if b := data[len(data)-i]; utf8.RuneStart(b) {
+			if b >= 0xC0 && !utf8.FullRune(data[len(data)-i:]) {
+				rest = bytes.Clone(data[len(data)-i:])
+				data = data[:len(data)-i]
+			}
+			break
+		}
+	}
+	if bytes.IndexByte(data, 0xF4) >= 0 {
+		data = []byte(khmer.Decode(string(data)))
+	}
+	return mouse.ReplaceAllFunc(data, func(m []byte) []byte {
+		p := mouse.FindSubmatch(m)
+		x, _ := strconv.Atoi(string(p[2]))
+		y, _ := strconv.Atoi(string(p[3]))
+		x, y = s.Locate(x-1, y-1)
+		return fmt.Appendf(nil, "\x1b[<%s;%d;%d%s", p[1], x+1, y+1, p[4])
+	}), rest
+}
+
+func fixClipboard() error {
+	text, err := readClipboard()
+	if err != nil {
+		return fmt.Errorf("cannot read the clipboard: %w", err)
+	}
+	fixed := khmer.Decode(text)
+	if fixed == text {
+		fmt.Println("Nothing to repair in the clipboard.")
+		return nil
+	}
+	if err := writeClipboard(fixed); err != nil {
+		return fmt.Errorf("cannot write the clipboard: %w", err)
+	}
+	fmt.Println("Repaired:", joined(fixed))
+	return nil
+}
+
+// filter runs a clipboard program.
+func filter(input string, name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=en_US.UTF-8")
+	cmd.Stdin = strings.NewReader(input)
+	out, err := cmd.Output()
+	return string(out), err
+}

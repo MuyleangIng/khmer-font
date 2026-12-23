@@ -1,0 +1,95 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strings"
+
+	"golang.org/x/term"
+)
+
+// guide tells how to restart one terminal program.
+type guide struct {
+	name  string
+	steps []string
+	extra string // one more hint, for programs that need or may need it
+}
+
+const addFontHint = "If you see boxes, add the font \"" + family + "\" after your own font in its settings."
+
+// detect finds the terminal program from the variables it sets.
+func detect(env func(string) string, system string) guide {
+	quit := "Press Cmd+Q. Closing the window is not enough."
+	if system != "darwin" {
+		quit = "Close all of its windows."
+	}
+	again := func(name string) []string { return []string{quit, "Open " + name + " again."} }
+	editor := []string{quit, "Open it again and open a new terminal in it."}
+	program := env("TERM_PROGRAM")
+	switch {
+	case env("SSH_CONNECTION") != "":
+		return guide{"the terminal on your own computer", []string{
+			"Install khmer-font on your own computer too. The font must be there, not on this server.",
+			"Quit the terminal on your computer and open it again."}, ""}
+	case program == "tmux" || env("TMUX") != "":
+		return guide{"tmux and your terminal", []string{
+			"Save your work. Then type: tmux kill-server",
+			"Quit your terminal program completely.", "Open it again."}, ""}
+	case env("TERMINAL_EMULATOR") == "JetBrains-JediTerm":
+		return guide{"your JetBrains editor", editor, addFontHint}
+	case program == "vscode":
+		return guide{"VS Code", editor, "Cursor, Windsurf and similar editors: " + strings.ToLower(addFontHint[:1]) + addFontHint[1:]}
+	case program == "Apple_Terminal":
+		return guide{"Terminal", again("Terminal"), ""}
+	case env("WT_SESSION") != "":
+		return guide{"Windows Terminal", []string{"Close all Windows Terminal windows.", "Open Windows Terminal again.",
+			"Choose PowerShell, or \"Khmer\" in the ˅ menu next to the tabs."}, ""}
+	case program == "iTerm.app":
+		return guide{"iTerm2", again("iTerm2"), addFontHint}
+	case program == "ghostty":
+		return guide{"Ghostty", again("Ghostty"), "If you see boxes, add this line to its config: font-family = " + family}
+	case program == "WezTerm":
+		return guide{"WezTerm", again("WezTerm"), addFontHint}
+	case program == "WarpTerminal":
+		return guide{"Warp", again("Warp"), addFontHint}
+	case env("KITTY_WINDOW_ID") != "":
+		return guide{"kitty", again("kitty"), "If you see boxes, add this line to kitty.conf: symbol_map U+100000-U+10FFFD " + family}
+	case env("ALACRITTY_WINDOW_ID") != "":
+		return guide{"Alacritty", again("Alacritty"), addFontHint}
+	case env("KONSOLE_VERSION") != "":
+		return guide{"Konsole", again("Konsole"), addFontHint}
+	case env("VTE_VERSION") != "":
+		return guide{"your terminal", []string{"Close all of its windows.", "Open it again."}, addFontHint}
+	case system == "windows":
+		return guide{"your terminal", []string{"Close this window.", "Open Windows Terminal. Khmer cannot join in the old console window.",
+			"No Windows Terminal? Get it free from the Microsoft Store."}, ""}
+	}
+	return guide{"your terminal", []string{"Quit your terminal program completely, not only this window.", "Open it again."}, addFontHint}
+}
+
+// paint colors text when the output is a terminal.
+func paint(code, text string) string {
+	if os.Getenv("NO_COLOR") != "" || !term.IsTerminal(int(os.Stdout.Fd())) {
+		return text
+	}
+	return "\x1b[" + code + "m" + text + "\x1b[0m"
+}
+
+func done(text string) { fmt.Println(paint("1;32", "✓") + " " + text) }
+
+// showRestart is the last thing a user sees after a change that needs a restart.
+func showRestart(change string) {
+	g := detect(os.Getenv, runtime.GOOS)
+	fmt.Println()
+	done(paint("1", change))
+	fmt.Printf("\n%s %s\n", paint("1;30;43", " LAST STEP "), paint("1;33", "Restart "+g.name))
+	fmt.Printf("%s\n\n", joined("សូមបិទកម្មវិធីនេះទាំងស្រុង រួចបើកវាឡើងវិញ"))
+	for i, step := range append(g.steps, "Check it with: "+paint("1;36", "khmer-font preview")) {
+		fmt.Printf("  %s  %s\n", paint("1;33", fmt.Sprint(i+1)), step)
+	}
+	if g.extra != "" {
+		fmt.Printf("\n  %s\n", paint("2", g.extra))
+	}
+	fmt.Printf("\n  Change font or size   %s\n  Remove everything     %s\n\n", paint("1;36", "khmer-font"), paint("1;36", "khmer-font uninstall"))
+}

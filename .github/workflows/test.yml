@@ -1,0 +1,59 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1" # every Monday, to notice when Google Fonts changes
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Code style
+        run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+      - name: Scripts and workflows
+        run: |
+          shellcheck install.sh tools/*.sh
+          go run github.com/rhysd/actionlint/cmd/actionlint@latest
+      - name: Known security problems
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Every system builds
+        run: tools/release.sh 0.0.1
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./internal/...
+      - run: go test -v ./cmd/...
+      - name: Build for this computer
+        run: tools/release.sh 0.0.1 "$(go env GOOS)-$(go env GOARCH)"
+      - name: Install, change, uninstall (macOS and Linux)
+        if: runner.os != 'Windows'
+        run: tools/check-install.sh
+      - name: Install, change, uninstall (Windows PowerShell 5)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tools/check-install.ps1
+      - name: Install, change, uninstall (PowerShell 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/check-install.ps1

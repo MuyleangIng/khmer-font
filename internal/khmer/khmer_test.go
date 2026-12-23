@@ -1,0 +1,46 @@
+package khmer
+
+import "testing"
+
+func convert(s string) string {
+	text, out := []rune(s), []rune{}
+	for len(text) > 0 {
+		n := Next(text)
+		if Is(text[0]) {
+			out = append(out, Pieces(text[:n])...)
+		} else {
+			out = append(out, text[:n]...)
+		}
+		text = text[n:]
+	}
+	return string(out)
+}
+
+func TestRoundTrip(t *testing.T) {
+	for _, s := range []string{"ខ្មែរ ស្រុក ភ្នំពេញ ខ្ញុំ ជ្រៅ ស្ត្រី ដំណើរ ថ្ងៃ", "ls │ ១២៣។ ok", "ព្រះរាជាណាចក្រកម្ពុជា"} {
+		c := convert(s)
+		for _, r := range c {
+			if Is(r) {
+				t.Errorf("%q: %U was not converted", s, r)
+			}
+		}
+		if Decode(c) != s {
+			t.Errorf("got %q, want %q", Decode(c), s)
+		}
+	}
+}
+
+func TestEveryLetterDraws(t *testing.T) {
+	odd := []string{"ក្ក្ក្ក្ក", "\u17d2", "\u17b6", "ស្រ្តី", "កុំ៉", "ក\u17d2"}
+	for _, s := range odd {
+		for _, r := range convert(s) {
+			if Is(r) {
+				t.Errorf("%q leaves %U unjoined", s, r)
+			}
+		}
+	}
+	// An unusual typing order still finds the ready-made group.
+	if a, b := Pieces([]rune("ខុ្ញំ")), Pieces([]rune("ខ្ញុំ")); string(a) != string(b) {
+		t.Errorf("typing order changed the drawing: %U and %U", a, b)
+	}
+}

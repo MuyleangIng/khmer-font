@@ -1,0 +1,143 @@
+# khmer-font
+
+Joined Khmer in terminals that cannot join Khmer letters by themselves.
+
+[![test](https://github.com/MuyleangIng/khmer-font/actions/workflows/test.yml/badge.svg)](https://github.com/MuyleangIng/khmer-font/actions/workflows/test.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+![The same Khmer text in the same terminal engine: broken without khmer-font, joined and aligned with it](docs/before-after.png)
+
+## How it works
+
+![Programs keep normal Khmer Unicode, khmer-font joins each letter group, and the terminal draws pieces of one column](docs/how-it-works.png)
+
+`khmer-font` runs your normal shell inside it. It is a converter: it swaps each Khmer
+letter group for ready-made pieces, one terminal column wide, from a special font named
+"Khmer Cells". It makes that font itself from any Khmer font you choose. Your files and
+commands keep normal Khmer Unicode.
+
+## Install
+
+macOS and Linux:
+
+```bash
+curl -fsSL https://github.com/MuyleangIng/khmer-font/releases/latest/download/install.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://github.com/MuyleangIng/khmer-font/releases/latest/download/install.ps1 | iex
+```
+
+Choose a font with the arrow keys, then restart your terminal as the last message says.
+No administrator rights are needed. The download is checked before it runs.
+
+## Use
+
+| Command | What it does |
+| --- | --- |
+| `khmer-font` | open the menu |
+| `khmer-font font [name]` | choose a font, with previews |
+| `khmer-font search [text]` | search all Khmer fonts on Google Fonts |
+| `khmer-font add FILE [BOLD]` | use your own TTF or OTF font |
+| `khmer-font size [size]` | `small`, `normal` or `large` Khmer letters |
+| `khmer-font preview [text]` | see the current font |
+| `khmer-font on`, `off` | join Khmer in every new window, or not |
+| `khmer-font run [command]` | join Khmer in this window only |
+| `khmer-font copy` | repair Khmer text you copied with the mouse |
+| `khmer-font status` | show your choices |
+| `khmer-font update` | get the newest version |
+| `khmer-font uninstall` | remove everything |
+
+28 fonts from Google Fonts are in the menu, with previews. Type to search:
+
+![The font menu with a preview of each Khmer font](docs/fonts.png)
+
+### Restart after changing the font or size
+
+The last message shows the steps for the terminal you use:
+
+![The message after choosing a font, with the steps to restart Terminal](docs/restart.png)
+
+| Terminal | How |
+| --- | --- |
+| Every Mac terminal and editor | press Cmd+Q, then open it again |
+| Windows Terminal | close all of its windows, then open it again |
+| VS Code and similar editors | quit the whole editor, then open it again |
+| Linux terminals | close all windows of the terminal, then open it again |
+| tmux | `tmux kill-server`, then restart the terminal too |
+| SSH | install khmer-font on the computer you sit at, and restart its terminal |
+
+If you see boxes instead of letters, add the font `Khmer Cells` after your own font in the
+terminal's settings. For kitty: `symbol_map U+100000-U+10FFFD Khmer Cells`.
+
+### What it changes
+
+| System | Changes |
+| --- | --- |
+| macOS, Linux | your user font folder, a marked block in `.zshrc`, `.bash_profile`, `.bashrc` or `config.fish`, files in `~/.local/share/khmer-font` |
+| Windows | your user fonts, your user PATH, a Windows Terminal add-on, files in `%LOCALAPPDATA%\khmer-font` |
+| VS Code | the font is added to `terminal.integrated.fontFamily` |
+
+The first version of every changed settings file is kept as `<file>.before-khmer-font`.
+`khmer-font uninstall` undoes all of it.
+
+## Checked
+
+| Where | Result |
+| --- | --- |
+| Apple Terminal, macOS 26 | works |
+| VS Code's terminal engine (xterm.js 6) | works; the VS Code app itself is not checked |
+| Linux (Debian): bash, zsh, fish | install and typing work; no Linux terminal window was looked at yet |
+| Windows | builds; the tests run on GitHub |
+| iTerm2, Ghostty, kitty, WezTerm, Alacritty, Konsole, GNOME Terminal, Warp | not checked |
+
+## Known limits
+
+- Khmer copied with the mouse holds private characters. Run `khmer-font copy`, then paste.
+  Pasting into the same terminal works without it.
+- A full line of Khmer in `vim` can be wider than the window; the line slides when the
+  cursor reaches the hidden part.
+- macOS `vim` sometimes leaves a wrong letter after redrawing. It does this without
+  khmer-font too. Ctrl+L repairs it.
+- For SSH from a Mac to Linux, use `KHMER_FONT_WIDTHS=linux khmer-font run ssh host`.
+
+## Build
+
+```bash
+go build -o bin/khmer-font ./cmd/khmer-font
+```
+
+```bash
+go test ./...
+```
+
+`go run ./tools/previews` makes the menu previews again from the newest Google Fonts list.
+`internal/khmer/pieces.txt` numbers the pieces: the program and installed fonts must use
+the same file.
+
+### Release
+
+Push a tag. GitHub tests macOS, Linux and Windows first, then publishes the files.
+
+```bash
+git tag v0.2.0
+```
+
+```bash
+git push origin v0.2.0
+```
+
+## License
+
+The code is under the [MIT license](LICENSE).
+
+Fonts are not part of that license. They are downloaded from Google Fonts or added by you,
+and they keep their own licenses. Check the license before you share a converted font.
+The previews and the test font come from Google Fonts (`internal/cells/testdata/OFL.txt`).
+The letter groups come from the Khmer word list of Unicode ICU
+(`internal/khmer/LICENSE-ICU`).
+
+The idea of printing ready-joined Khmer as one-column pieces was first used in
+[Rayu](https://github.com/Choeng-Rayu/rayucode-v2/pull/79). This project has its own code.

@@ -1,0 +1,496 @@
+// Package screen keeps the screen a program believes it draws on, and draws it on the
+// real terminal with Khmer replaced by ready-joined pieces.
+package screen
+
+import (
+	"bytes"
+	"runtime"
+	"slices"
+	"strings"
+
+	"khmer-font/internal/khmer"
+
+	"github.com/mattn/go-runewidth"
+)
+
+// Cell is one column. A wide character is followed by a cell with width 0.
+type Cell struct {
+	text  string // empty means blank
+	width uint8
+	style Style
+}
+
+func blank(s Style) Cell { return Cell{width: 1, style: Style{bg: s.bg}} }
+
+type saved struct {
+	x, y   int
+	style  Style
+	origin bool
+	g      [2]bool
+	shift  int
+}
+
+type grid struct {
+	rows        [][]Cell
+	joined      []bool // the row continues the one above it
+	x, y        int
+	pending     bool // the next character wraps first
+	top, bottom int
+	save        saved
+}
+
+// Screen is both sides: the program's grid and what the terminal shows now.
+type Screen struct {
+	cols, height int
+	main, alt    grid
+	*grid
+	style          Style
+	graphics       [2]bool // line drawing character set for G0 and G1
+	shift          int
+	wrap, originOn bool
+	insert, lnm    bool
+	cursorOn       bool
+	editing        bool // a line editor is active (bracketed paste)
+	tabs           []bool
+	last           string // last printed character, for REP
+	parser
+
+	out      bytes.Buffer // bytes for the terminal
+	Reply    func(string) // answers to the program
+	origins  []drawn      // where each terminal row came from
+	shown    [][]Cell     // what the terminal shows
+	sx, sy   int          // terminal cursor, -1 if unknown
+	sstyle   Style
+	sVisible bool
+
+	markWidth bool // spacing vowels count as one column (Linux)
+}
+
+// New makes a screen. widths is "mac", "linux" or "" for this computer's rule.
+func New(cols, rows int, widths string) *Screen {
+	if widths == "" {
+		widths = "linux"
+		if runtime.GOOS == "darwin" {
+			widths = "mac"
+		}
+	}
+	s := &Screen{cols: cols, height: rows, wrap: true, cursorOn: true, sVisible: true, sx: -1, sy: -1, markWidth: widths == "linux"}
+	s.Reply = func(string) {}
+	s.main, s.alt = newGrid(cols, rows), newGrid(cols, rows)
+	s.grid = &s.main
+	s.shown = newGrid(cols, rows).rows
+	s.resetTabs()
+	return s
+}
+
+func newRow(cols int, st Style) []Cell {
+	row := make([]Cell, cols)
+	for i := range row {
+		row[i] = blank(st)
+	}
+	return row
+}
+
+func newGrid(cols, rows int) grid {
+	g := grid{bottom: rows - 1, joined: make([]bool, rows)}
+	for i := 0; i < rows; i++ {
+		g.rows = append(g.rows, newRow(cols, Style{}))
+	}
+	return g
+}
+
+func (s *Screen) resetTabs() {
+	s.tabs = make([]bool, s.cols)
+	for i := 8; i < s.cols; i += 8 {
+		s.tabs[i] = true
+	}
+}
+
+// Resize changes the size, wraps long lines again and forces a full redraw.
+func (s *Screen) Resize(cols, rows int) {
+	if cols != s.cols {
+		s.rewrap(&s.main, cols)
+	}
+	for _, g := range []*grid{&s.main, &s.alt} {
+		if extra := g.y - rows + 1; extra > 0 { // keep the cursor's row
+			g.rows, g.joined, g.y = g.rows[extra:], g.joined[extra:], g.y-extra
+		}
+		for len(g.rows) < rows {
+			g.rows, g.joined = append(g.rows, newRow(cols, Style{})), append(g.joined, false)
+		}
+		g.rows, g.joined = g.rows[:rows:rows], g.joined[:rows:rows]
+		for i, row := range g.rows {
+			for len(row) < cols {
+				row = append(row, blank(Style{}))
+			}
+			g.rows[i] = row[:cols:cols]
+			g.fixWide(i, cols)
+		}
+		g.top, g.bottom, g.pending = 0, rows-1, false
+		g.x = min(g.x, cols-1)
+	}
+	s.cols, s.height = cols, rows
+	s.resetTabs()
+	s.Invalidate()
+}
+
+// rewrap joins the rows of each long line and cuts them for the new width.
+func (s *Screen) rewrap(g *grid, cols int) {
+	last := len(g.rows) - 1 // ignore the empty rows below the text
+	for last > g.y && !g.joined[last] && !slices.ContainsFunc(g.rows[last], func(c Cell) bool { return c.text != "" }) {
+		last--
+	}
+	var rows [][]Cell
+	var joined []bool
+	x, y := 0, 0
+	for i := 0; i <= last; {
+		var line []Cell
+		cursor := -1
+		for first := i; i <= last && (i == first || g.joined[i]); i++ {
+			end := len(g.rows[i])
+			for end > 0 && g.rows[i][end-1] == (Cell{width: 1}) && !(i == g.y && end <= g.x) {
+				end--
+			}
+			if i == g.y {
+				cursor = len(line) + g.x
+			}
+			line = append(line, g.rows[i][:end]...)
+		}
+		for first := true; first || len(line) > 0; first = false {
+			n := s.fit(line, cols)
+			if cursor >= 0 && (cursor < n || n == len(line)) {
+				x, y = min(cursor, cols-1), len(rows)
+				cursor = -1
+			}
+			cursor -= min(n, max(cursor, 0))
+			rows, joined = append(rows, slices.Clone(line[:n])), append(joined, !first)
+			line = line[n:]
+		}
+	}
+	g.rows, g.joined, g.x, g.y = rows, joined, x, y
+}
+
+// fit returns how many cells of line go on one row of the new width.
+func (s *Screen) fit(line []Cell, cols int) int {
+	n := min(len(line), cols)
+	if n == 0 {
+		return 0
+	}
+	_, at := s.layout(line[:n])
+	for n > 1 && at[n] > cols {
+		n--
+	}
+	if n == len(line) {
+		return n
+	}
+	for cut := n; cut > 0; cut-- { // do not cut a letter group or a wide character
+		if line[cut].width != 0 && !continues(line[cut-1].text, line[cut].text) {
+			return cut
+		}
+	}
+	return n
+}
+
+// continues reports whether b belongs to the letter group that ends with a.
+func continues(a, b string) bool {
+	return startsWithKhmer(a) && startsWithKhmer(b) && (strings.HasSuffix(a, "\u17d2") || khmer.IsMark([]rune(b)[0]))
+}
+
+// fixWide removes half of a wide character cut at the right edge.
+func (g *grid) fixWide(y, cols int) {
+	if cols > 0 && g.rows[y][cols-1].width == 2 {
+		g.rows[y][cols-1] = blank(Style{})
+	}
+}
+
+// Invalidate forgets what the terminal shows, so everything is drawn again.
+func (s *Screen) Invalidate() {
+	s.shown = make([][]Cell, s.height)
+	for i := range s.shown {
+		s.shown[i] = make([]Cell, s.cols) // width 0 never equals a real cell
+	}
+	s.sx, s.sy = -1, -1
+	s.out.WriteString("\x1b[r\x1b[0m")
+	s.sstyle = Style{}
+}
+
+// widths does not depend on the language of the computer, like most terminals.
+var widths = &runewidth.Condition{StrictEmojiNeutral: true}
+
+func (s *Screen) runeWidth(r rune) int {
+	if khmer.Is(r) {
+		if !khmer.IsMark(r) {
+			return 1
+		}
+		spacing := r == 0x17B6 || r >= 0x17BE && r <= 0x17C5 || r == 0x17C7 || r == 0x17C8
+		if s.markWidth && spacing {
+			return 1
+		}
+		return 0
+	}
+	if r < 0x300 {
+		return 1
+	}
+	return widths.RuneWidth(r)
+}
+
+func (s *Screen) print(r rune) {
+	if s.graphics[s.shift] && r >= 0x60 && r <= 0x7E {
+		r = []rune("◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·")[r-0x60]
+	}
+	w := s.runeWidth(r)
+	if w == 0 {
+		s.combine(r)
+		return
+	}
+	s.put(string(r), w)
+	s.last = string(r)
+	if khmer.Is(r) {
+		s.wrapByLook()
+	}
+}
+
+// combine adds a mark to the character before the cursor.
+func (s *Screen) combine(r rune) {
+	x := s.x - 1
+	if s.pending {
+		x = s.x
+	}
+	if x >= 0 && s.rows[s.y][x].width == 0 {
+		x--
+	}
+	if x < 0 || s.rows[s.y][x].text == "" {
+		if khmer.Is(r) {
+			s.put(string(r), 1)
+		}
+		return
+	}
+	if len(s.rows[s.y][x].text) < 64 {
+		s.rows[s.y][x].text += string(r)
+	}
+	if khmer.Is(r) {
+		s.wrapByLook()
+	}
+}
+
+func (s *Screen) put(text string, w int) {
+	if w > s.cols {
+		return
+	}
+	if s.pending && s.wrap || w == 2 && s.x == s.cols-1 && s.wrap {
+		s.x = 0
+		s.lineFeed()
+		s.joined[s.y] = true
+	}
+	s.pending = false
+	if w == 2 && s.x == s.cols-1 {
+		s.x--
+	}
+	row := s.rows[s.y]
+	if s.insert {
+		s.split(s.y, s.x)
+		copy(row[s.x+w:], row[s.x:])
+		s.fixWide(s.y, s.cols)
+	}
+	s.split(s.y, s.x)
+	s.split(s.y, s.x+w)
+	row[s.x] = Cell{text, uint8(w), s.style}
+	if w == 2 {
+		row[s.x+1] = Cell{style: s.style}
+	}
+	s.x += w
+	if s.x >= s.cols {
+		s.x, s.pending = s.cols-1, true
+	}
+}
+
+// split blanks a wide character that column x would cut in half.
+func (g *grid) split(y, x int) {
+	row := g.rows[y]
+	if x > 0 && x < len(row) && row[x].width == 0 {
+		row[x-1], row[x] = blank(row[x-1].style), blank(row[x].style)
+	}
+}
+
+// wrapByLook moves the last letter group to the next line when joined Khmer needs more
+// room than the program thinks. Only for plain output: editors place text themselves.
+func (s *Screen) wrapByLook() {
+	if s.editing || s.grid == &s.alt || !s.wrap {
+		return
+	}
+	end := s.x
+	if s.pending {
+		end = s.cols
+	}
+	row := s.rows[s.y]
+	if _, at := s.layout(row); at[end] <= s.cols {
+		return
+	}
+	start := end // back to the start of the last letter group
+	for start > 0 && startsWithKhmer(row[start-1].text) {
+		start--
+	}
+	var text []rune
+	var owner []int
+	for x := start; x < end; x++ {
+		for _, r := range row[x].text {
+			text, owner = append(text, r), append(owner, x)
+		}
+	}
+	at := 0
+	for at < len(text) {
+		n := khmer.Next(text[at:])
+		if at+n >= len(text) {
+			break
+		}
+		at += n
+	}
+	if at >= len(owner) || owner[at] == 0 {
+		return
+	}
+	from := owner[at]
+	moved := append([]Cell(nil), row[from:end]...)
+	for x := from; x < end; x++ {
+		row[x] = blank(Style{})
+	}
+	s.x, s.pending = 0, false
+	s.lineFeed()
+	s.joined[s.y] = true
+	copy(s.rows[s.y], moved)
+	s.x = len(moved)
+	if s.x >= s.cols {
+		s.x, s.pending = s.cols-1, true
+	}
+}
+
+func startsWithKhmer(t string) bool {
+	return len(t) >= 3 && t[0] == 0xE1 && (t[1] == 0x9E || t[1] == 0x9F || t[1] == 0xA7)
+}
+
+func (s *Screen) lineFeed() {
+	if s.y == s.bottom {
+		s.scrollUp(s.top, s.bottom, 1, true)
+	} else if s.y < s.height-1 {
+		s.y++
+	}
+}
+
+// scrollUp moves rows up. On the main screen, rows leaving the top go to the real
+// terminal's own scrollback, so scrolling with the mouse keeps working.
+func (s *Screen) scrollUp(top, bottom, n int, keep bool) {
+	n = min(n, bottom-top+1)
+	keep = keep && top == 0 && s.grid == &s.main
+	for ; n > 0; n-- {
+		if keep {
+			s.scrollTerminal(bottom)
+		}
+		copy(s.rows[top:bottom+1], s.rows[top+1:bottom+1])
+		copy(s.joined[top:bottom+1], s.joined[top+1:bottom+1])
+		s.rows[bottom], s.joined[bottom] = newRow(s.cols, s.style), false
+	}
+}
+
+func (s *Screen) scrollDown(top, bottom, n int) {
+	n = min(n, bottom-top+1)
+	for ; n > 0; n-- {
+		copy(s.rows[top+1:bottom+1], s.rows[top:bottom])
+		copy(s.joined[top+1:bottom+1], s.joined[top:bottom])
+		s.rows[top], s.joined[top] = newRow(s.cols, s.style), false
+	}
+}
+
+func (s *Screen) erase(y, from, to int) {
+	from, to = max(from, 0), min(to, s.cols)
+	if from >= to {
+		return
+	}
+	s.split(y, from)
+	s.split(y, to)
+	for x := from; x < to; x++ {
+		s.rows[y][x] = blank(s.style)
+	}
+	if from == 0 {
+		s.joined[y] = false
+	}
+	if to == s.cols && y+1 < s.height {
+		s.joined[y+1] = false
+	}
+}
+
+func (s *Screen) moveTo(x, y int) {
+	top, bottom := 0, s.height-1
+	if s.originOn {
+		top, bottom = s.top, s.bottom
+		y += top
+	}
+	s.x, s.y, s.pending = clamp(x, 0, s.cols-1), clamp(y, top, bottom), false
+}
+
+func (s *Screen) moveRows(n int) {
+	top, bottom := 0, s.height-1
+	if s.y >= s.top {
+		top = s.top
+	}
+	if s.y <= s.bottom {
+		bottom = s.bottom
+	}
+	if n < 0 {
+		bottom = s.y
+	} else {
+		top = s.y
+	}
+	s.y, s.pending = clamp(s.y+n, min(top, s.y), max(bottom, s.y)), false
+}
+
+func clamp(v, lo, hi int) int { return max(lo, min(v, hi)) }
+
+func (s *Screen) saveCursor() {
+	s.save = saved{s.x, s.y, s.style, s.originOn, s.graphics, s.shift}
+}
+
+func (s *Screen) restoreCursor() {
+	v := s.save
+	s.x, s.y, s.pending = min(v.x, s.cols-1), min(v.y, s.height-1), false
+	s.style, s.originOn, s.graphics, s.shift = v.style, v.origin, v.g, v.shift
+}
+
+func (s *Screen) setAlt(on, clear bool) {
+	if on == (s.grid == &s.alt) {
+		return
+	}
+	s.Flush()
+	x, y, style := s.x, s.y, s.style
+	if on {
+		s.grid = &s.alt
+		s.out.WriteString("\x1b[?1049h")
+	} else {
+		s.grid = &s.main
+		s.out.WriteString("\x1b[?1049l")
+	}
+	s.x, s.y, s.pending = min(x, s.cols-1), min(y, s.height-1), false
+	if clear {
+		for i := range s.rows {
+			s.rows[i] = newRow(s.cols, style)
+		}
+	}
+	s.Invalidate()
+}
+
+// Text returns the program's screen as plain text, for tests.
+func (s *Screen) Text() string {
+	var b strings.Builder
+	for _, row := range s.rows {
+		var line strings.Builder
+		for _, c := range row {
+			if c.width == 0 {
+				continue
+			}
+			if c.text == "" {
+				line.WriteByte(' ')
+			}
+			line.WriteString(c.text)
+		}
+		b.WriteString(strings.TrimRight(line.String(), " ") + "\n")
+	}
+	return b.String()
+}

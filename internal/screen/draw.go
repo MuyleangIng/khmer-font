@@ -1,0 +1,439 @@
+package screen
+
+import (
+	"fmt"
+	"slices"
+
+	"khmer-font/internal/khmer"
+)
+
+func isBlank(c Cell) bool { return c.width == 1 && (c.text == "" || c.text == " ") }
+
+func isBorder(t string) bool {
+	return t == "|" || len(t) == 3 && t[0] == 0xE2 && (t[1] == 0x94 || t[1] == 0x95)
+}
+
+// layout turns one program row into terminal cells. at[x] is the terminal column of
+// program column x. Joined Khmer can be wider or narrower than the program thinks; the
+// next gap of two or more spaces, or a table border, takes up the difference.
+func (s *Screen) layout(row []Cell) (cells []Cell, at []int) { return arrange(row, true) }
+
+// arrange is layout with a choice: text that runs over several rows has no columns to keep.
+func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
+	n := len(row)
+	at = make([]int, n+1)
+	first := slices.IndexFunc(row, func(c Cell) bool { return startsWithKhmer(c.text) })
+	if first < 0 {
+		for i := range at {
+			at[i] = i
+		}
+		return row, at
+	}
+	end := n // where the trailing blanks start
+	for end > 0 && isBlank(row[end-1]) {
+		end--
+	}
+	cells = append(make([]Cell, 0, n+16), row[:first]...)
+	for x := 0; x < first; x++ {
+		at[x] = x
+	}
+	for x := first; x < n; {
+		c := row[x]
+		switch {
+		case hiddenLabel(row, x):
+			for i := x; i < x+len(label); i++ {
+				at[i] = len(cells)
+			}
+			x += len(label)
+		case startsWithKhmer(c.text):
+			stop := x
+			var text []rune
+			var owner []int
+			for ; stop < n && startsWithKhmer(row[stop].text); stop++ {
+				for _, r := range row[stop].text {
+					text, owner = append(text, r), append(owner, stop)
+				}
+			}
+			for i := x; i < stop; i++ {
+				at[i] = -1
+			}
+			for i := 0; i < len(text); {
+				size := khmer.Next(text[i:])
+				for j := i; j < i+size; j++ {
+					if at[owner[j]] < 0 {
+						at[owner[j]] = len(cells)
+					}
+				}
+				for _, p := range khmer.Pieces(text[i : i+size]) {
+					cells = append(cells, Cell{string(p), 1, row[owner[i]].style})
+				}
+				i += size
+			}
+			x = stop
+		case isBlank(c) && x < end:
+			stop := x
+			for stop < end && isBlank(row[stop]) {
+				stop++
+			}
+			from, to := len(cells), len(cells)+stop-x
+			if columns && stop-x > 1 {
+				to = max(from+1, stop)
+			} else if columns && isBorder(row[stop].text) {
+				to = max(to, stop)
+			}
+			for i := x; i < stop; i++ {
+				at[i] = min(from+i-x, to-1)
+			}
+			for i := from; i < to; i++ {
+				cells = append(cells, Cell{" ", 1, row[min(x+i-from, stop-1)].style})
+			}
+			x = stop
+		default:
+			if columns && isBorder(c.text) {
+				for len(cells) < x {
+					cells = append(cells, blank(Style{}))
+				}
+			}
+			at[x] = len(cells)
+			cells = append(cells, c)
+			x++
+		}
+	}
+	at[n] = len(cells)
+	for len(cells) < n {
+		cells = append(cells, blank(row[n-1].style))
+	}
+	return cells, at
+}
+
+const label = "<200b>"
+
+// hiddenLabel reports whether zsh wrote a label for an invisible Khmer word separator at x.
+// Web pages put these between words; the character stays in the text but is not drawn.
+func hiddenLabel(row []Cell, x int) bool {
+	if row[x].text != "<" || x+len(label) > len(row) {
+		return false
+	}
+	for i := 1; i < len(label); i++ {
+		t := row[x+i].text
+		if len(t) != 1 || t[0] != label[i] && !(i == 4 && (t == "c" || t == "d")) {
+			return false
+		}
+	}
+	next := x + len(label)
+	return x > 0 && startsWithKhmer(row[x-1].text) || next < len(row) && startsWithKhmer(row[next].text) ||
+		x > 0 && row[x-1].text == ">" && next < len(row)
+}
+
+// isKhmerLine reports whether drawing the row can change its width.
+func isKhmerLine(row []Cell) bool {
+	return slices.ContainsFunc(row, func(c Cell) bool { return startsWithKhmer(c.text) })
+}
+
+// drawn is one terminal row and the program cells it came from.
+type drawn struct {
+	cells []Cell
+	y     int   // first program row of the line
+	from  int   // first laid out cell of this row
+	at    []int // laid out position of each program cell of the line
+	start []int // where each program row starts in at
+}
+
+// line joins a long line that starts at row y and lays it out. It returns the row after it.
+func (s *Screen) line(y int) (cells []Cell, at, start []int, next int) {
+	next = y + 1
+	khmerLine := isKhmerLine(s.rows[y])
+	for next < s.height && s.joined[next] {
+		khmerLine = khmerLine || isKhmerLine(s.rows[next])
+		next++
+	}
+	if !khmerLine {
+		next = y + 1
+	}
+	if next == y+1 {
+		cells, at = arrange(s.rows[y], true)
+		return cells, at, []int{0}, next
+	}
+	var all []Cell
+	for i := y; i < next; i++ {
+		start = append(start, len(all))
+		row := s.rows[i]
+		end := len(row)
+		for i < next-1 && end > 0 && row[end-1].text == "" && row[end-1].width == 1 && !(i == s.y && end <= s.x) {
+			end--
+		}
+		all = append(all, row[:end]...)
+	}
+	cells, at = arrange(all, false)
+	return cells, at, start, next
+}
+
+// cut splits laid out cells into terminal rows without cutting a letter group.
+func (s *Screen) cut(cells []Cell) (starts []int) {
+	starts = []int{0}
+	end := len(cells)
+	for end > 0 && (isBlank(cells[end-1]) || isBorder(cells[end-1].text) && end > s.cols) {
+		end--
+	}
+	for from := 0; end-from > s.cols; {
+		to := from + s.cols
+		for to > from+1 && (cells[to].width == 0 || khmer.Inside(cells[to].text)) {
+			to--
+		}
+		starts = append(starts, to)
+		from = to
+	}
+	return starts
+}
+
+func (s *Screen) row(cells []Cell, from, to int) []Cell {
+	to = min(to, from+s.cols)
+	part := cells[from:to:to]
+	for len(part) < s.cols {
+		part = append(part, blank(Style{}))
+	}
+	if part[s.cols-1].width == 2 {
+		part = slices.Clone(part)
+		part[s.cols-1] = blank(Style{})
+	}
+	return part
+}
+
+// picture works out all terminal rows and the cursor. On the main screen long Khmer lines
+// may need more or fewer rows than the program thinks, so the rows below them move.
+func (s *Screen) picture() (rows []drawn, cx, cy int) {
+	if s.grid == &s.alt {
+		for y, r := range s.rows {
+			cells, at := s.layout(r)
+			cursor := 0
+			if y == s.y {
+				cursor = at[s.x]
+			}
+			part, shown := s.visible(cells, cursor)
+			if y == s.y {
+				cx = shown
+			}
+			rows = append(rows, drawn{part, y, cursor - shown, at, []int{0}})
+		}
+		return rows, cx, s.y
+	}
+	for y := 0; y < s.height; {
+		cells, at, start, next := s.line(y)
+		cuts := s.cut(cells)
+		for i, from := range cuts {
+			to := len(cells)
+			if i+1 < len(cuts) {
+				to = cuts[i+1]
+			}
+			if s.y >= y && s.y < next {
+				if c := at[start[s.y-y]+s.x]; c >= from {
+					cx, cy = min(c-from, s.cols-1), len(rows)
+				}
+			}
+			rows = append(rows, drawn{s.row(cells, from, to), y, from, at, start})
+		}
+		y = next
+	}
+	used := len(rows)
+	for used > cy+1 && !slices.ContainsFunc(rows[used-1].cells, func(c Cell) bool { return !isBlank(c) || c.style != (Style{}) }) {
+		used--
+	}
+	skip := 0
+	if used > s.height {
+		skip = min(used-s.height, cy)
+	}
+	rows, cy = rows[skip:min(len(rows), skip+s.height)], cy-skip
+	for len(rows) < s.height {
+		rows = append(rows, drawn{cells: newRow(s.cols, Style{}), y: -1})
+	}
+	return rows, cx, cy
+}
+
+// visible cuts a laid out row to the terminal width. The cursor's row slides sideways
+// when needed so the cursor stays on screen.
+func (s *Screen) visible(cells []Cell, cursor int) ([]Cell, int) {
+	skip := 0
+	if cursor >= s.cols {
+		skip = cursor - s.cols + 1
+	}
+	part := cells[skip : skip+s.cols]
+	if skip > 0 && part[0].width == 0 || part[s.cols-1].width == 2 {
+		part = slices.Clone(part)
+		if part[0].width == 0 {
+			part[0] = blank(Style{})
+		}
+		if part[s.cols-1].width == 2 {
+			part[s.cols-1] = blank(Style{})
+		}
+	}
+	return part, cursor - skip
+}
+
+func (s *Screen) drawRow(y int, cells []Cell) {
+	old := s.shown[y]
+	from, to := 0, s.cols
+	for from < to && same(old[from], cells[from]) {
+		from++
+	}
+	for to > from && same(old[to-1], cells[to-1]) {
+		to--
+	}
+	if from == to {
+		return
+	}
+	for from > 0 && (cells[from].width == 0 || old[from].width == 0 && old[from-1].width == 2) {
+		from--
+	}
+	clear := s.cols // erase the rest of the line at once when it is empty
+	for clear > from && cells[clear-1] == (Cell{width: 1}) {
+		clear--
+	}
+	for x := from; x < min(to, clear); x++ {
+		c := cells[x]
+		if c.width == 0 {
+			continue
+		}
+		s.place(x, y)
+		s.setStyle(c.style)
+		text := c.text
+		if text == "" {
+			text = " "
+		}
+		s.out.WriteString(text)
+		s.sx += int(c.width)
+		if len(text) > 1 && text[0] != 0xF4 && !startsWithKhmer(text) || s.sx >= s.cols {
+			s.sx = -1 // terminals can disagree about this width, so set the column again
+		}
+	}
+	if clear < to {
+		s.place(clear, y)
+		s.setStyle(Style{})
+		s.out.WriteString("\x1b[K")
+	}
+	copy(old, cells)
+}
+
+func same(a, b Cell) bool {
+	if a.width == 1 && b.width == 1 && a.style == b.style && isBlank(a) && isBlank(b) {
+		return true
+	}
+	return a == b
+}
+
+func (s *Screen) place(x, y int) {
+	if s.sy != y || s.sx != x {
+		fmt.Fprintf(&s.out, "\x1b[%d;%dH", y+1, x+1)
+		s.sx, s.sy = x, y
+	}
+}
+
+func (s *Screen) setStyle(st Style) {
+	if st == s.sstyle {
+		return
+	}
+	if st.link != s.sstyle.link {
+		link := st.link
+		if link == "" {
+			link = ";"
+		}
+		s.out.WriteString("\x1b]8;" + link + "\x1b\\")
+	}
+	a, b := st, s.sstyle
+	a.link, b.link = "", ""
+	if a != b {
+		s.out.WriteString(st.sgr())
+	}
+	s.sstyle = st
+}
+
+// scrollTerminal scrolls the real terminal by one row, after making sure the row that
+// leaves the screen is drawn.
+func (s *Screen) scrollTerminal(bottom int) {
+	s.hide()
+	cells, at, start, _ := s.line(0)
+	if len(start) > 1 {
+		cells = cells[:at[start[1]]]
+	}
+	starts := s.cut(cells)
+	for i, from := range starts {
+		to := len(cells)
+		if i+1 < len(starts) {
+			to = starts[i+1]
+		}
+		s.drawRow(0, s.row(cells, from, to))
+		s.pushRow(bottom)
+	}
+}
+
+// pushRow scrolls the real terminal by one row.
+func (s *Screen) pushRow(bottom int) {
+	s.setStyle(Style{})
+	if bottom < s.height-1 {
+		fmt.Fprintf(&s.out, "\x1b[1;%dr", bottom+1)
+		s.sx = -1
+	}
+	s.place(0, bottom)
+	s.out.WriteString("\n")
+	if bottom < s.height-1 {
+		s.out.WriteString("\x1b[r")
+		s.sx = -1
+	}
+	first := s.shown[0]
+	copy(s.shown[:bottom+1], s.shown[1:bottom+1])
+	for i := range first {
+		first[i] = blank(Style{})
+	}
+	s.shown[bottom] = first
+}
+
+func (s *Screen) hide() {
+	if s.sVisible {
+		s.out.WriteString("\x1b[?25l")
+		s.sVisible = false
+	}
+}
+
+// Flush brings the terminal up to date with the program's screen.
+func (s *Screen) Flush() {
+	rows, x, y := s.picture()
+	s.origins = rows
+	for i, r := range rows {
+		if !slices.EqualFunc(s.shown[i], r.cells, same) {
+			s.hide()
+			s.drawRow(i, r.cells)
+		}
+	}
+	s.place(x, y)
+	s.setStyle(Style{})
+	if s.cursorOn && !s.sVisible {
+		s.out.WriteString("\x1b[?25h")
+		s.sVisible = true
+	} else if !s.cursorOn {
+		s.hide()
+	}
+}
+
+// Take returns and clears the bytes waiting for the terminal.
+func (s *Screen) Take() []byte {
+	b := slices.Clone(s.out.Bytes())
+	s.out.Reset()
+	return b
+}
+
+// Locate maps a terminal position back to the program's position, for the mouse.
+func (s *Screen) Locate(x, y int) (int, int) {
+	if y < 0 || y >= len(s.origins) || s.origins[y].y < 0 {
+		return x, y
+	}
+	r := s.origins[y]
+	target, last := r.from+x, len(r.start)-1
+	for i := len(r.at) - 2; i >= 0; i-- {
+		if r.at[i] <= target {
+			for last > 0 && r.start[last] > i {
+				last--
+			}
+			return min(i-r.start[last], s.cols-1), r.y + last
+		}
+	}
+	return 0, r.y
+}

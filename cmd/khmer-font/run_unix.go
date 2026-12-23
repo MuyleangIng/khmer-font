@@ -1,0 +1,114 @@
+//go:build !windows
+
+package main
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+
+	"github.com/creack/pty"
+	"golang.org/x/term"
+)
+
+func shell() []string {
+	sh := os.Getenv("SHELL")
+	if sh == "" {
+		sh = "/bin/sh"
+	}
+	if filepath.Base(sh) == "zsh" { // without this zsh shows Khmer vowels as <17d2>
+		return []string{sh, "-o", "combiningchars", "-l"}
+	}
+	return []string{sh, "-l"}
+}
+
+func environment() []string {
+	env := append(os.Environ(), insideKey+"=1")
+	if os.Getenv("LC_ALL") == "" && os.Getenv("LC_CTYPE") == "" && os.Getenv("LANG") == "" {
+		lang := "C.UTF-8"
+		if runtime.GOOS == "darwin" {
+			lang = "en_US.UTF-8"
+		}
+		env = append(env, "LANG="+lang)
+	}
+	return env
+}
+
+type unixChild struct {
+	*os.File
+	cmd *exec.Cmd
+}
+
+func startChild(args []string, cols, rows int) (child, error) {
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Env = environment()
+	tty, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	if err != nil {
+		return nil, err
+	}
+	return unixChild{tty, cmd}, nil
+}
+
+func (c unixChild) Resize(cols, rows int) error {
+	return pty.Setsize(c.File, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+}
+
+func (c unixChild) Wait() (int, error) {
+	err := c.cmd.Wait()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return 128 + int(ws.Signal()), nil
+		}
+		return exit.ExitCode(), nil
+	}
+	return 0, nil
+}
+
+func rawTerminal() (restore func(), err error) {
+	in := int(os.Stdin.Fd())
+	old, err := term.MakeRaw(in)
+	if err != nil {
+		return nil, err
+	}
+	return func() { term.Restore(in, old) }, nil
+}
+
+func readKeys(buf []byte) (int, error) { return os.Stdin.Read(buf) }
+
+func watchSize(changed func()) (stop func()) {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, syscall.SIGWINCH)
+	go func() {
+		for range c {
+			changed()
+		}
+	}()
+	return func() { signal.Stop(c) }
+}
+
+func readClipboard() (string, error) {
+	switch {
+	case runtime.GOOS == "darwin":
+		return filter("", "pbpaste")
+	case os.Getenv("WAYLAND_DISPLAY") != "":
+		return filter("", "wl-paste", "-n")
+	}
+	return filter("", "xclip", "-o", "-selection", "clipboard")
+}
+
+func writeClipboard(text string) (err error) {
+	switch {
+	case runtime.GOOS == "darwin":
+		_, err = filter(text, "pbcopy")
+	case os.Getenv("WAYLAND_DISPLAY") != "":
+		_, err = filter(text, "wl-copy")
+	default:
+		_, err = filter(text, "xclip", "-selection", "clipboard")
+	}
+	return err
+}

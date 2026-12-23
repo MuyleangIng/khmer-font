@@ -1,0 +1,55 @@
+# Push a tag such as v0.2.0 to publish a release. Tests must pass on every system first.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+concurrency: release
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: The tag must look like v1.2.3
+        run: '[[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - run: tools/release.sh "${GITHUB_REF_NAME#v}"
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+  # Install the published release with the commands from the README.
+  verify:
+    needs: publish
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: macOS and Linux
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh" | sh
+          kf=$HOME/.local/share/khmer-font/bin/khmer-font
+          test "v$("$kf" version)" = "$GITHUB_REF_NAME"
+          "$kf" update
+          "$kf" uninstall --yes
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          irm "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/install.ps1" | iex
+          $kf = "$env:LOCALAPPDATA\khmer-font\bin\khmer-font.exe"
+          if ("v$(& $kf version)" -ne $env:GITHUB_REF_NAME) { throw 'wrong version' }
+          & $kf update
+          & $kf uninstall --yes
+          if ($LASTEXITCODE -ne 0) { throw 'uninstall failed' }

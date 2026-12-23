@@ -1,0 +1,136 @@
+// Command khmer-font makes Khmer readable in terminals that cannot join its letters.
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"khmer-font/internal/khmer"
+)
+
+const usage = `khmer-font: joined Khmer in your terminal
+
+  khmer-font                  open the menu
+  khmer-font font [name]      choose a font, for example: khmer-font font Battambang
+  khmer-font search [text]    search all Khmer fonts on Google Fonts
+  khmer-font add FILE [BOLD]  use your own TTF or OTF font
+  khmer-font size [size]      small, normal or large Khmer letters
+  khmer-font preview [text]   see the current font
+  khmer-font on | off         join Khmer in every new window, or not
+  khmer-font run [command]    join Khmer in this window only
+  khmer-font copy             repair Khmer text you copied with the mouse
+  khmer-font status           show your choices
+  khmer-font update           get the newest version
+  khmer-font uninstall        remove everything
+`
+
+const insideKey = "KHMER_FONT_ACTIVE"
+
+func main() {
+	code, err := dispatch(os.Args[1:])
+	if err != nil && !errors.Is(err, errStopped) {
+		fmt.Fprintln(os.Stderr, "khmer-font:", err)
+		code = max(code, 1)
+	}
+	os.Exit(code)
+}
+
+func dispatch(args []string) (int, error) {
+	command, rest := "", args
+	if len(args) > 0 {
+		command, rest = args[0], args[1:]
+	}
+	text := strings.Join(rest, " ")
+	switch command { // these work without any setup
+	case "run":
+		return run(rest)
+	case "start":
+		return start(rest)
+	case "decode":
+		return 0, decode()
+	case "copy":
+		return 0, fixClipboard()
+	case "version", "--version":
+		fmt.Println(version)
+		return 0, nil
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+		return 0, nil
+	}
+	a, err := open()
+	if err != nil {
+		return 1, err
+	}
+	switch command {
+	case "":
+		return 0, a.homeMenu()
+	case "setup":
+		return 0, a.setup(text != "--keep")
+	case "uninstall", "reset":
+		return 0, a.uninstall(text != "--yes")
+	case "update":
+		return 0, a.update()
+	case "status":
+		a.status()
+		return 0, nil
+	case "preview", "show":
+		a.preview(text)
+		return 0, nil
+	case "font", "search", "add", "size", "on", "off":
+	default:
+		fmt.Fprint(os.Stderr, usage)
+		return 2, nil
+	}
+	if !a.installed() {
+		if err := a.setup(false); err != nil {
+			return 1, err
+		}
+	}
+	switch command {
+	case "font":
+		return 0, a.font(text)
+	case "search":
+		return 0, a.search(text)
+	case "add":
+		return 0, a.add(rest)
+	case "size":
+		return 0, a.size(text)
+	}
+	return 0, a.toggle(command == "on")
+}
+
+func decode() error {
+	in, out := bufio.NewReader(os.Stdin), bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for {
+		line, err := in.ReadString('\n')
+		out.WriteString(khmer.Decode(line))
+		if err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
+}
+
+// joined converts one text without tracking a screen.
+func joined(s string) string {
+	if os.Getenv(insideKey) != "" {
+		return s // the converter around us does it
+	}
+	text, out := []rune(s), []rune{}
+	for len(text) > 0 {
+		n := khmer.Next(text)
+		if khmer.Is(text[0]) {
+			out = append(out, khmer.Pieces(text[:n])...)
+		} else {
+			out = append(out, text[:n]...)
+		}
+		text = text[n:]
+	}
+	return string(out)
+}
