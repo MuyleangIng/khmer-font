@@ -23,7 +23,7 @@ func dataDir(home string) string { return filepath.Join(home, ".local", "share",
 
 // start is used by the startup file: success means the inner shell ran and ended.
 func start(args []string) (int, error) {
-	if cannotDraw(os.Getenv) != "" {
+	if cannotDraw(os.Getenv) != "" || inside() {
 		return 1, nil // quietly continue with the normal shell
 	}
 	if _, err := run(args); err != nil {
@@ -138,7 +138,7 @@ func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + 
 func addFishStartup(s, program string, on bool) string {
 	block := blockFrom + "\nset -gx PATH $PATH " + quote(filepath.Dir(program)) + "\n"
 	if on {
-		block += `if status is-interactive; and test -t 0; and test -t 1; and test -z "$KHMER_FONT_ACTIVE"; and test -x ` + quote(program) +
+		block += `if status is-interactive; and test -t 0; and test -t 1; and test "$KHMER_FONT_ACTIVE" != (tty); and test -x ` + quote(program) +
 			"\n  " + quote(program) + " start; and exit; or stty sane\nend\n"
 	}
 	return block + blockTo + "\n" + removeStartup(s)
@@ -150,7 +150,7 @@ func addFishStartup(s, program string, on bool) string {
 func addStartup(s, program string, on bool) string {
 	block := blockFrom + "\nexport PATH=\"$PATH\":" + quote(filepath.Dir(program)) + "\n"
 	if on {
-		block += `if [ -t 0 ] && [ -t 1 ] && [ -z "$KHMER_FONT_ACTIVE$ZSH_EXECUTION_STRING$BASH_EXECUTION_STRING" ] && [ -x ` + quote(program) + " ]; then\n" +
+		block += `if [ -t 0 ] && [ -t 1 ] && [ "$KHMER_FONT_ACTIVE" != "$(tty)" ] && [ -z "$ZSH_EXECUTION_STRING$BASH_EXECUTION_STRING" ] && [ -x ` + quote(program) + " ]; then\n" +
 			"  case $- in *i*) " + quote(program) + " start && exit; stty sane ;; esac\nfi\n"
 	}
 	return block + blockTo + "\n" + removeStartup(s)

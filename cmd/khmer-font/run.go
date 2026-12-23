@@ -47,7 +47,7 @@ func windowSize() (cols, rows int, err error) {
 
 // run starts a command, or the user's shell, with its Khmer joined.
 func run(args []string) (int, error) {
-	if os.Getenv(insideKey) != "" {
+	if inside() {
 		return 1, errors.New("Khmer joining is already on in this window")
 	}
 	if name := cannotDraw(os.Getenv); name != "" {

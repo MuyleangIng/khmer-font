@@ -33,7 +33,7 @@ while [ $i -lt 240 ]; do
   sleep 0.5
   if [ "$(osascript -e "application id \"$1\" is running" 2>/dev/null)" = false ]; then
     sleep 0.5
-    exec open -b "$1"
+    exec env -i HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" PATH=/usr/bin:/bin:/usr/sbin:/sbin open -b "$1"
   fi
   i=$((i + 1))
 done`

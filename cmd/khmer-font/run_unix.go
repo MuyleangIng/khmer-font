@@ -27,8 +27,8 @@ func shell() []string {
 	return []string{sh, "-l"}
 }
 
-func environment() []string {
-	env := append(os.Environ(), insideKey+"=1")
+func environment(terminal string) []string {
+	env := append(os.Environ(), marks(terminal)...)
 	if os.Getenv("LC_ALL") == "" && os.Getenv("LC_CTYPE") == "" && os.Getenv("LANG") == "" {
 		lang := "C.UTF-8"
 		if runtime.GOOS == "darwin" {
@@ -45,10 +45,18 @@ type unixChild struct {
 }
 
 func startChild(args []string, cols, rows int) (child, error) {
-	cmd := exec.Command(args[0], args[1:]...)
-	cmd.Env = environment()
-	tty, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	tty, slave, err := pty.Open()
 	if err != nil {
+		return nil, err
+	}
+	defer slave.Close()
+	pty.Setsize(tty, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Env = environment(slave.Name())
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	if err := cmd.Start(); err != nil {
+		tty.Close()
 		return nil, err
 	}
 	return unixChild{tty, cmd}, nil

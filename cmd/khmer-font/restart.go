@@ -169,7 +169,7 @@ func (a *app) report() {
 	fmt.Printf("Copy the lines below into a new report. Nothing is sent by itself.\n%s/new\n\n", issues)
 	fmt.Printf("version:   %s\nsystem:    %s %s\nterminal:  %s\nshell:     %s\nfont:      %s, %s, %s\ninstalled: %t\nautomatic: %t\nin here:   %t\nwidths:    %s\ntest:      ",
 		version, runtime.GOOS, runtime.GOARCH, detect(os.Getenv, runtime.GOOS).name, shellName, fontName, source, a.Size,
-		a.installed(), a.On, os.Getenv(insideKey) != "", widths)
+		a.installed(), a.On, inside(), widths)
 	fmt.Println(joined("ខ្មែរ ស្ត្រី ភ្នំពេញ") + " |")
 	fmt.Println("\nPlease add a screenshot, and tell us what you typed and what you expected.")
 }

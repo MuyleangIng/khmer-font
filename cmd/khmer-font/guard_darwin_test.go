@@ -23,7 +23,7 @@ func TestTerminalSeesTheShell(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("TERM_PROGRAM", "Apple_Terminal")
 	t.Setenv("SSH_CONNECTION", "")
-	started, err := startChild([]string{"/bin/bash", "-c", `unset KHMER_FONT_ACTIVE; "$0" start; read x`, program}, 80, 24)
+	started, err := startChild([]string{"/bin/bash", "-c", `unset KHMER_FONT_PID; "$0" start; read x`, program}, 80, 24)
 	must(t, err)
 	c := started.(unixChild)
 	closed := false

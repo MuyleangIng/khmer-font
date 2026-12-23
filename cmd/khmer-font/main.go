@@ -31,8 +31,6 @@ const usage = `khmer-font: joined Khmer in your terminal
   khmer-font licenses         show the licenses of the fonts inside
 `
 
-const insideKey = "KHMER_FONT_ACTIVE"
-
 func main() {
 	code, err := dispatch(os.Args[1:])
 	if err != nil && !errors.Is(err, errStopped) {
@@ -140,7 +138,7 @@ func decode() error {
 
 // joined converts one text without tracking a screen.
 func joined(s string) string {
-	if os.Getenv(insideKey) != "" {
+	if inside() {
 		return s // the converter around us does it
 	}
 	text, out := []rune(s), []rune{}

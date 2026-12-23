@@ -556,7 +556,7 @@ func (a *app) status() {
 		where = "your own file"
 	}
 	fmt.Printf("khmer-font %s\nfont:      %s (%s)\nsize:      %s\nautomatic: %t\nin here:   %t\n",
-		version, a.Font, where, a.Size, a.On, os.Getenv(insideKey) != "")
+		version, a.Font, where, a.Size, a.On, inside())
 	if n := a.own(); len(n) > 0 {
 		slices.Sort(n)
 		fmt.Println("your fonts:", strings.Join(n, ", "))

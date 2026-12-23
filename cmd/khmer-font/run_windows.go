@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf16"
@@ -70,8 +71,16 @@ func startChild(args []string, cols, rows int) (child, error) {
 	if err != nil {
 		return nil, err
 	}
-	os.Setenv(insideKey, "1")
-	defer os.Unsetenv(insideKey)
+	for _, m := range marks("console") { // the child copies our environment
+		name, value, _ := strings.Cut(m, "=")
+		old, had := os.LookupEnv(name)
+		os.Setenv(name, value)
+		if had {
+			defer os.Setenv(name, old)
+		} else {
+			defer os.Unsetenv(name)
+		}
+	}
 	var process windows.ProcessInformation
 	if err := windows.CreateProcess(nil, line, nil, nil, false, windows.EXTENDED_STARTUPINFO_PRESENT, nil, nil,
 		&info.StartupInfo, &process); err != nil {
