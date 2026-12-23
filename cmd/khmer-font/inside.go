@@ -12,10 +12,14 @@ import (
 const (
 	insideKey = "KHMER_FONT_ACTIVE"
 	insidePID = "KHMER_FONT_PID"
+	// neovimPID repeats insidePID when this version understands the pieces that our Neovim
+	// plugin adds. A window keeps the khmer-font it was opened with, also after an update.
+	neovimPID = "KHMER_FONT_NVIM"
 )
 
 func marks(terminal string) []string {
-	return []string{insideKey + "=" + terminal, insidePID + "=" + strconv.Itoa(os.Getpid())}
+	pid := strconv.Itoa(os.Getpid())
+	return []string{insideKey + "=" + terminal, insidePID + "=" + pid, neovimPID + "=" + pid}
 }
 
 // inside reports whether khmer-font really runs around us: it must be one of our ancestors.

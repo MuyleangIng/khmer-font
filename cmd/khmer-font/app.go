@@ -404,6 +404,9 @@ func (a *app) setup(ask bool, ready string) error {
 			fmt.Printf("! VS Code not changed: %v\n  Add '%s' to terminal.integrated.fontFamily yourself.\n", err, family)
 		}
 	}
+	if err := a.addNeovim(); err != nil {
+		fmt.Printf("! Neovim plugin not installed: %v\n", err)
+	}
 	if ask {
 		c, err := a.pickFont("Choose a Khmer font", known())
 		if err == nil && (c.Font != a.Font || c.Own != a.Own) {
@@ -456,6 +459,9 @@ func (a *app) uninstall(ask bool) error {
 	}
 	if _, err := editFile(vscodeSettings(a.home), removeVSCodeFont); err != nil {
 		fmt.Println("! VS Code not changed:", err)
+	}
+	if err := a.removeNeovim(); err != nil {
+		fmt.Println("! Neovim plugin not removed:", err)
 	}
 	if err := clearStartup(a.home, a.program()); err != nil {
 		return err

@@ -7,9 +7,12 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"khmer-font/internal/khmer"
 
+	"github.com/clipperhouse/uax29/v2/graphemes"
 	"github.com/mattn/go-runewidth"
 )
 
@@ -52,15 +55,18 @@ type Screen struct {
 	cursorOn       bool
 	editing        bool // a line editor is active (bracketed paste)
 	prompted       bool // it has just started
+	clusters       bool // the program counts whole letter groups (mode 2027), as Neovim does
 	tabs           []bool
 	last           string // last printed character, for REP
+	printing       bool   // the byte before was printed text, not a command
 	parser
 
-	out      bytes.Buffer // bytes for the terminal
-	Reply    func(string) // answers to the program
-	origins  []drawn      // where each terminal row came from
-	shown    [][]Cell     // what the terminal shows
-	sx, sy   int          // terminal cursor, -1 if unknown
+	out      bytes.Buffer       // bytes for the terminal
+	Reply    func(string)       // answers to the program
+	origins  []drawn            // where each terminal row came from
+	shown    [][]Cell           // what the terminal shows
+	laid     map[*Cell]*laidRow // rows laid out for the last picture
+	sx, sy   int                // terminal cursor, -1 if unknown
 	sstyle   Style
 	sVisible bool
 
@@ -223,6 +229,9 @@ func (s *Screen) runeWidth(r rune) int {
 		if !khmer.IsMark(r) {
 			return 1
 		}
+		if s.clusters {
+			return 0
+		}
 		spacing := r == 0x17B6 || r >= 0x17BE && r <= 0x17C5 || r == 0x17C7 || r == 0x17C8
 		if s.widths == "windows" || s.widths == "linux" && spacing {
 			return 1
@@ -235,24 +244,44 @@ func (s *Screen) runeWidth(r rune) int {
 	return others.RuneWidth(r)
 }
 
+// ascii holds every one-letter text, so that printing does not need new memory.
+var ascii = func() string {
+	var b [0x80]byte
+	for i := range b {
+		b[i] = byte(i)
+	}
+	return string(b[:])
+}()
+
 func (s *Screen) print(r rune) {
 	if s.graphics[s.shift] && r >= 0x60 && r <= 0x7E {
 		r = []rune("◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·")[r-0x60]
 	}
 	w := s.runeWidth(r)
-	if w == 0 {
+	if s.clusters && r >= 0x1F1E6 && r <= 0x1F1FF { // half of a flag
+		w = 2
+	}
+	together := s.printing // a program sends one letter group without anything in between
+	s.printing = true
+	if w == 0 || together && s.clusters && r >= 0x300 && s.sameCluster(r) {
 		s.combine(r)
 		return
 	}
-	s.put(string(r), w)
-	s.last = string(r)
+	text := ""
+	if r < 0x80 {
+		text = ascii[r : r+1]
+	} else {
+		text = string(r)
+	}
+	s.put(text, w)
+	s.last = text
 	if khmer.Is(r) {
 		s.wrapByLook()
 	}
 }
 
-// combine adds a mark to the character before the cursor.
-func (s *Screen) combine(r rune) {
+// before returns the column of the character before the cursor, or -1.
+func (s *Screen) before() int {
 	x := s.x - 1
 	if s.pending {
 		x = s.x
@@ -260,6 +289,43 @@ func (s *Screen) combine(r rune) {
 	if x >= 0 && s.rows[s.y][x].width == 0 {
 		x--
 	}
+	return x
+}
+
+const stackers = "\u17d2\u094d\u09cd\u0acd\u0b4d\u0c4d\u0d4d\u1039\u1a60"
+
+var stacked = []*unicode.RangeTable{unicode.Khmer, unicode.Devanagari, unicode.Bengali, unicode.Gujarati, unicode.Oriya, unicode.Telugu, unicode.Malayalam, unicode.Myanmar, unicode.Tai_Tham}
+
+// sameCluster reports whether r belongs to the character before the cursor by the rules of
+// Unicode, for example the second letter of a Khmer stack or the second half of a flag.
+func (s *Screen) sameCluster(r rune) bool {
+	x := s.before()
+	if x < 0 {
+		return false
+	}
+	text := s.rows[s.y][x].text
+	if text == "" || len(text) == 1 && r != 0x200D || len(text)+utf8.RuneLen(r) > 31 { // Neovim's limit
+		return false
+	}
+	// Signs that stack the next letter, since Unicode 15.1 and 16.
+	if last, _ := utf8.DecodeLastRuneInString(strings.TrimRight(text, "\u200d")); strings.ContainsRune(stackers, last) {
+		return unicode.In(r, stacked...) && unicode.IsLetter(r)
+	}
+	if khmer.Is(r) {
+		return false
+	}
+	if last, _ := utf8.DecodeLastRuneInString(text); r < 0x1F1E6 || r > 0x1F1FF { // flags are pairs, count from the start
+		if one := graphemes.FromString(string(last) + string(r)); one.Next() && len(one.Value()) > utf8.RuneLen(last) {
+			return true
+		}
+	}
+	all := graphemes.FromString(text + string(r))
+	return all.Next() && len(all.Value()) > len(text)
+}
+
+// combine adds a mark to the character before the cursor.
+func (s *Screen) combine(r rune) {
+	x := s.before()
 	if x < 0 || s.rows[s.y][x].text == "" {
 		if khmer.Is(r) {
 			s.put(string(r), 1)
@@ -268,6 +334,13 @@ func (s *Screen) combine(r rune) {
 	}
 	if len(s.rows[s.y][x].text) < 64 {
 		s.rows[s.y][x].text += string(r)
+	}
+	if r == 0xFE0F && s.clusters && x+1 == s.x && s.rows[s.y][x].width == 1 && s.rows[s.y][x].text >= "\u2000" {
+		s.split(s.y, x+2) // the picture is wide now
+		s.rows[s.y][x].width, s.rows[s.y][x+1] = 2, Cell{style: s.style}
+		if s.x++; s.x >= s.cols {
+			s.x, s.pending = s.cols-1, true
+		}
 	}
 	if khmer.Is(r) {
 		s.wrapByLook()

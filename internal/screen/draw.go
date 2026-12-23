@@ -18,6 +18,27 @@ func isBorder(t string) bool {
 // next gap of two or more spaces, or a table border, takes up the difference.
 func (s *Screen) layout(row []Cell) (cells []Cell, at []int) { return arrange(row, true) }
 
+// laidRow remembers the layout of one row with Khmer.
+type laidRow struct {
+	row, cells []Cell
+	at         []int
+}
+
+// layoutAgain is layout, but takes the result from before when the row did not change, also
+// when it scrolled to another place. Editors change few rows at a time.
+func (s *Screen) layoutAgain(row []Cell, before map[*Cell]*laidRow) (cells []Cell, at []int) {
+	if !isKhmerLine(row) {
+		return s.layout(row)
+	}
+	old := before[&row[0]]
+	if old == nil || !slices.Equal(old.row, row) {
+		old = &laidRow{row: slices.Clone(row)}
+		old.cells, old.at = s.layout(old.row)
+	}
+	s.laid[&row[0]] = old
+	return old.cells, old.at
+}
+
 // arrange is layout with a choice: text that runs over several rows has no columns to keep.
 func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 	n := len(row)
@@ -33,6 +54,7 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 	for end > 0 && isBlank(row[end-1]) {
 		end--
 	}
+	exact := columns && slices.ContainsFunc(row, func(c Cell) bool { return khmer.IsPiece(c.text) })
 	cells = append(make([]Cell, 0, n+16), row[:first]...)
 	for x := 0; x < first; x++ {
 		at[x] = x
@@ -64,10 +86,20 @@ func arrange(row []Cell, columns bool) (cells []Cell, at []int) {
 						at[owner[j]] = len(cells)
 					}
 				}
-				for _, p := range khmer.Pieces(text[i : i+size]) {
+				pieces, from := khmer.Pieces(text[i:i+size]), len(cells)
+				for _, p := range pieces {
 					cells = append(cells, Cell{string(p), 1, row[owner[i]].style})
 				}
-				i += size
+				if i += size; i == len(text) && exact {
+					// Our Neovim plugin gave the group its columns: the pieces after the
+					// first follow in cells of their own, up to the edge of the window.
+					room := stop - owner[i-size]
+					for ; stop < n && len(pieces) > 1 && slices.Contains(pieces[1:], []rune(row[stop].text + " ")[0]); stop++ {
+						at[stop] = min(from+room, len(cells)-1)
+						room++
+					}
+					cells = cells[:min(len(cells), from+room)]
+				}
 			}
 			x = stop
 		case isBlank(c) && x < end:
@@ -203,8 +235,10 @@ func (s *Screen) row(cells []Cell, from, to int) []Cell {
 // may need more or fewer rows than the program thinks, so the rows below them move.
 func (s *Screen) picture() (rows []drawn, cx, cy int) {
 	if s.grid == &s.alt {
+		before := s.laid
+		s.laid = make(map[*Cell]*laidRow, s.height)
 		for y, r := range s.rows {
-			cells, at := s.layout(r)
+			cells, at := s.layoutAgain(r, before)
 			cursor := 0
 			if y == s.y {
 				cursor = at[s.x]

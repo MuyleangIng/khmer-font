@@ -10,6 +10,9 @@ import (
 //go:embed pieces.txt
 var table string
 
+// Table lists every letter group and its columns in the order of the pieces.
+func Table() string { return table }
+
 // First is the code point of the first piece. The fonts use the same numbering.
 const First = 0x100000
 
@@ -136,11 +139,16 @@ func ordered(group []rune) []rune {
 
 // Inside reports whether text is a later column of a letter group.
 func Inside(text string) bool {
+	return IsPiece(text) && origin[int([]rune(text)[0])-First] == ""
+}
+
+// IsPiece reports whether text is one ready-made piece.
+func IsPiece(text string) bool {
 	if len(text) != 4 || text[0] != 0xF4 {
 		return false
 	}
 	i := int([]rune(text)[0]) - First
-	return i >= 0 && i < len(origin) && origin[i] == ""
+	return i >= 0 && i < len(origin)
 }
 
 // Decode turns pieces back into normal Khmer and leaves other text alone.
