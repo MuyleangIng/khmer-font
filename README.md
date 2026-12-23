@@ -48,6 +48,7 @@ No administrator rights are needed. The download is checked before it runs.
 | `khmer-font on`, `off` | join Khmer in every new window, or not |
 | `khmer-font run [command]` | join Khmer in this window only |
 | `khmer-font copy` | repair Khmer text you copied with the mouse |
+| `khmer-font copy --auto on` | select text in a terminal to copy it, with Khmer repaired (GNOME, Mac) |
 | `khmer-font decode` | repair text from a pipe or file: `khmer-font decode < copied.txt` |
 | `khmer-font status` | show your choices |
 | `khmer-font report` | what to send us when something is wrong; it sends nothing itself |
@@ -126,6 +127,27 @@ cause that question. It still comes when something else is running, so no work i
 
 The first version of every changed settings file is kept as `<file>.before-khmer-font`.
 `khmer-font uninstall` undoes all of it.
+
+### Copy real Khmer without an extra step
+
+```sh
+khmer-font copy --auto on    # off, status
+```
+
+| Where | What happens |
+| --- | --- |
+| GNOME (tried with Ptyxis and kitty on GNOME 51) | select text in a terminal and it is copied, as normal Khmer. Log out and in once after turning it on |
+| Mac, iTerm2, kitty or Ghostty with their copy-on-select setting | select text and paste normal Khmer |
+| Mac, macOS Terminal | select, press Cmd+C, and paste normal Khmer |
+
+On GNOME a small extension does this. Each selection in a terminal replaces what you copied
+before, English too. In other apps selecting works as before.
+
+On a Mac a small background program looks at the clipboard twice a second and writes to it
+only when it holds khmer-font's pieces. macOS may ask you to allow it to read the clipboard.
+
+`khmer-font uninstall` removes both. The Mac program is tested on GitHub's Mac machines, but
+nobody has tried it in a terminal on a Mac yet.
 
 ### Copy real Khmer in kitty
 

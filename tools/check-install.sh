@@ -29,7 +29,16 @@ grep -q "khmer-font' start" "$HOME/$rc"
 "$kf" update | grep newest
 "$kf" status | grep 'Battambang'
 if [ "$(uname -s)" = Linux ] && command -v fc-list >/dev/null; then fc-list | grep 'Khmer Cells'; fi
+if [ "$(uname -s)" = Darwin ]; then # the background program repairs what is copied
+  "$kf" copy --auto on
+  piece=$(printf '\364\200\200\200') # U+100000, the first of khmer-font's characters
+  printf %s "$piece" | LC_ALL=en_US.UTF-8 pbcopy
+  sleep 3
+  [ "$(LC_ALL=en_US.UTF-8 pbpaste)" = "$(printf %s "$piece" | "$kf" decode)" ]
+  echo "automatic copy repaired the clipboard"
+fi
 "$kf" uninstall --yes
+test ! -e "$HOME/Library/LaunchAgents/io.github.muyleanging.khmer-font.copy.plist"
 cmp "$HOME/$rc" "$HOME/rc-before"
 test ! -e "$HOME/.local/share/khmer-font"
 echo "install check passed"

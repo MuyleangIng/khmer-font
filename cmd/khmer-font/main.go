@@ -24,6 +24,7 @@ const usage = `khmer-font: joined Khmer in your terminal
   khmer-font on | off         join Khmer in every new window, or not
   khmer-font run [command]    join Khmer in this window only
   khmer-font copy             repair Khmer text you copied with the mouse
+  khmer-font copy --auto on   select text in a terminal to copy it, with Khmer repaired
   khmer-font decode           repair text from a pipe or file: khmer-font decode < file
   khmer-font status           show your choices
   khmer-font report           get help: what to send when something is wrong
@@ -61,7 +62,14 @@ func dispatch(args []string) (int, error) {
 	case "decode":
 		return 0, decode()
 	case "copy":
-		return 0, fixClipboard()
+		if len(rest) == 0 {
+			return 0, fixClipboard()
+		}
+		a, err := open()
+		if err != nil {
+			return 1, err
+		}
+		return 0, a.copyCommand(rest)
 	case "version", "--version":
 		fmt.Println(version)
 		return 0, nil
