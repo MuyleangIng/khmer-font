@@ -44,3 +44,16 @@ func TestEveryLetterDraws(t *testing.T) {
 		t.Errorf("typing order changed the drawing: %U and %U", a, b)
 	}
 }
+
+func TestMaxColumns(t *testing.T) {
+	for group, p := range pieces {
+		if bound := MaxColumns(group); bound < p.cols {
+			t.Errorf("%q needs %d columns, bound %d", group, p.cols, bound)
+		}
+	}
+	for _, group := range []string{"ខុ្ញំ", "ក\u200dា", "ក្ក្ក្ក្ក", "៘៘", "ក\u17d2"} {
+		if got, bound := len(Pieces([]rune(group))), MaxColumns(group); got > bound {
+			t.Errorf("%q needs %d columns, bound %d", group, got, bound)
+		}
+	}
+}
