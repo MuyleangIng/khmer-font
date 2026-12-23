@@ -47,6 +47,7 @@ func session(t *testing.T, keys map[string]string, args ...string) (drawn string
 	self, err := os.Executable()
 	must(t, err)
 	t.Setenv("KHMER_FONT_TEST", "converter")
+	t.Setenv("TERM", "xterm-256color")
 	c, err := startChild(append([]string{self, "run", self}, args...), 80, 24)
 	must(t, err)
 	output := make(chan string, 64)

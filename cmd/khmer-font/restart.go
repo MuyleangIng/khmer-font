@@ -62,11 +62,28 @@ func detect(env func(string) string, system string) guide {
 		return guide{"Konsole", again("Konsole"), addFontHint}
 	case env("VTE_VERSION") != "":
 		return guide{"your terminal", []string{"Close all of its windows.", "Open it again."}, addFontHint}
+	case cannotDraw(env) != "":
+		return guide{"with another terminal", []string{cannotDraw(env) + " cannot show the Khmer font.",
+			"Open another terminal, for example GNOME Terminal, Konsole, kitty or Alacritty."}, ""}
 	case system == "windows":
 		return guide{"your terminal", []string{"Close this window.", "Open Windows Terminal. Khmer cannot join in the old console window.",
 			"No Windows Terminal? Get it free from the Microsoft Store."}, ""}
 	}
 	return guide{"your terminal", []string{"Quit your terminal program completely, not only this window.", "Open it again."}, addFontHint}
+}
+
+// cannotDraw names a terminal that can use only one font, where our pieces would be boxes.
+func cannotDraw(env func(string) string) string {
+	switch {
+	case env("TERM") == "linux":
+		return "The Linux text console"
+	case env("TERM") == "dumb":
+		return "This terminal"
+	case env("XTERM_VERSION") != "" && env("TERM_PROGRAM") == "" && env("VTE_VERSION") == "" && env("KONSOLE_VERSION") == "" &&
+		env("KITTY_WINDOW_ID") == "" && env("ALACRITTY_WINDOW_ID") == "":
+		return "xterm"
+	}
+	return ""
 }
 
 // paint colors text when the output is a terminal.

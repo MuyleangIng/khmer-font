@@ -90,9 +90,13 @@ The first version of every changed settings file is kept as `<file>.before-khmer
 | --- | --- |
 | Apple Terminal, macOS 26 | works |
 | VS Code's terminal engine (xterm.js 6) | works; the VS Code app itself is not checked |
-| Linux: bash, zsh, fish | install and typing work; no Linux terminal window was looked at yet |
+| GNOME Terminal, Konsole, Xfce Terminal, kitty, Alacritty (Debian) | work without extra settings |
+| xterm and the Linux text console | cannot use a second font; khmer-font stays off there |
+| Shells: zsh, bash, fish | work |
 | Windows 11 and Server, PowerShell 5 and 7 | install, joining and typing pass automatic tests; nobody looked at it on a real screen yet |
-| iTerm2, Ghostty, kitty, WezTerm, Alacritty, Konsole, GNOME Terminal, Warp | not checked |
+| iTerm2, Ghostty, WezTerm, Warp | not checked |
+
+![Khmer in GNOME Terminal, Konsole, Xfce Terminal, kitty and Alacritty on Linux](docs/linux.png)
 
 Something looks wrong? Type `khmer-font report` and
 [tell us](https://github.com/MuyleangIng/khmer-font/issues). A screenshot helps most.

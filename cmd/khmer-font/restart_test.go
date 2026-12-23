@@ -15,6 +15,8 @@ func TestDetect(t *testing.T) {
 		{"VTE_VERSION=7600", "linux", "your terminal"},
 		{"KITTY_WINDOW_ID=1", "linux", "kitty"},
 		{"SSH_CONNECTION=x", "linux", "the terminal on your own computer"},
+		{"XTERM_VERSION=XTerm(398)", "linux", "with another terminal"},
+		{"TERM=linux", "linux", "with another terminal"},
 		{"", "windows", "your terminal"},
 		{"", "linux", "your terminal"},
 	} {

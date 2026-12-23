@@ -36,6 +36,9 @@ func run(args []string) (int, error) {
 	if os.Getenv(insideKey) != "" {
 		return 1, errors.New("Khmer joining is already on in this window")
 	}
+	if name := cannotDraw(os.Getenv); name != "" {
+		return 1, fmt.Errorf("%s cannot show the Khmer font. Try GNOME Terminal, Konsole, kitty or Alacritty", name)
+	}
 	cols, rows, err := term.GetSize(int(os.Stdout.Fd()))
 	if err != nil || !term.IsTerminal(int(os.Stdin.Fd())) {
 		return 1, errors.New("run needs a terminal window")

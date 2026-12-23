@@ -23,6 +23,9 @@ func dataDir(home string) string { return filepath.Join(home, ".local", "share",
 
 // start is used by the startup file: success means the inner shell ran and ended.
 func start(args []string) (int, error) {
+	if cannotDraw(os.Getenv) != "" {
+		return 1, nil // quietly continue with the normal shell
+	}
 	if _, err := run(args); err != nil {
 		return 1, err
 	}
