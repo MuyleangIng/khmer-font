@@ -129,7 +129,7 @@ func startupFile(home string) string {
 	return ""
 }
 
-var startup = regexp.MustCompile(`(?s)\n?` + regexp.QuoteMeta(blockFrom) + `.*?` + regexp.QuoteMeta(blockTo) + `\n?`)
+var startup = regexp.MustCompile(`(?ms)^` + regexp.QuoteMeta(blockFrom) + `.*?^` + regexp.QuoteMeta(blockTo) + `\r?\n?`)
 
 func removeStartup(s string) string { return startup.ReplaceAllString(s, "") }
 
