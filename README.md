@@ -3,6 +3,7 @@
 Joined Khmer in terminals that cannot join Khmer letters by themselves.
 
 [![test](https://github.com/MuyleangIng/khmer-font/actions/workflows/test.yml/badge.svg)](https://github.com/MuyleangIng/khmer-font/actions/workflows/test.yml)
+[![newest version](https://img.shields.io/github/v/release/MuyleangIng/khmer-font)](https://github.com/MuyleangIng/khmer-font/releases/latest)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ![The same Khmer text in the same terminal engine: broken without khmer-font, joined and aligned with it](docs/before-after.png)
@@ -124,6 +125,7 @@ cause that question. It still comes when something else is running, so no work i
 | macOS Terminal | khmer-font and your shell are added to the programs it may close without asking; it still asks when something else runs |
 | VS Code | the font is added to `terminal.integrated.fontFamily` |
 | Neovim | `site/plugin/khmer-font.lua` in its data folder, usually `~/.local/share/nvim` |
+| Automatic copy, only after `copy --auto on` | Mac: a launch agent in `~/Library/LaunchAgents`. GNOME: an extension in `~/.local/share/gnome-shell/extensions`, and its name in the list of extensions that are on |
 
 The first version of every changed settings file is kept as `<file>.before-khmer-font`.
 `khmer-font uninstall` undoes all of it.
@@ -144,10 +146,13 @@ On GNOME a small extension does this. Each selection in a terminal replaces what
 before, English too. In other apps selecting works as before.
 
 On a Mac a small background program looks at the clipboard twice a second and writes to it
-only when a terminal, or an editor with a terminal inside, put khmer-font's pieces there. macOS may ask you to allow it to read the clipboard.
+only when a terminal, or an editor with a terminal inside, put khmer-font's pieces there.
+macOS may ask you to allow it to read the clipboard.
 
 `khmer-font uninstall` removes both. The Mac program is tested on GitHub's Mac machines, but
-nobody has tried it in a terminal on a Mac yet.
+nobody has tried it in a terminal on a Mac yet. The GNOME extension was tried on a real
+desktop before its last change; that change is only tested with a stand-in for GNOME. Tell us
+how it works for you.
 
 ### Copy real Khmer in kitty
 
@@ -183,13 +188,22 @@ Something looks wrong? Type `khmer-font report` and
 
 ## Known limits
 
-- Khmer copied with the mouse holds private characters. Run `khmer-font copy`, then paste.
+- Khmer copied with the mouse holds private characters. Run `khmer-font copy`, then paste,
+  or turn on `khmer-font copy --auto on` once (GNOME, Mac).
   Pasting into the same terminal works without it.
 - A full line of Khmer in `vim` (not Neovim) can be wider than the window; the line slides when the
   cursor reaches the hidden part.
 - macOS `vim` sometimes leaves a wrong letter after redrawing. It does this without
   khmer-font too. Ctrl+L repairs it.
 - For SSH from a Mac to Linux, use `KHMER_FONT_WIDTHS=linux khmer-font run ssh host`.
+
+## Khmer without khmer-font
+
+Terminals should show Khmer correctly by themselves. We measured what goes wrong in Windows
+Terminal and PowerShell, and why: [Khmer in Windows Terminal and PowerShell](docs/khmer-on-windows.md).
+It is reported to [Windows Terminal](https://github.com/microsoft/terminal/issues/21115) and
+[PowerShell](https://github.com/PowerShell/PSReadLine/issues/5215). A thumbs up on the first
+post there helps; please do not write "+1".
 
 ## Build
 
@@ -211,11 +225,11 @@ Push the commit, then a tag. GitHub publishes the files when that commit has pas
 tests on macOS, Linux and Windows.
 
 ```bash
-git tag v0.2.0
+git tag v1.2.3
 ```
 
 ```bash
-git push origin v0.2.0
+git push origin v1.2.3
 ```
 
 ## Contributors
