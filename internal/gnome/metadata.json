@@ -1,0 +1,7 @@
+{
+  "uuid": "khmer-font-copy@muyleanging.github.io",
+  "name": "khmer-font copy",
+  "description": "Selecting text in a terminal copies it, with Khmer as normal text. Installed by: khmer-font copy --auto on",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "url": "https://github.com/MuyleangIng/khmer-font"
+}

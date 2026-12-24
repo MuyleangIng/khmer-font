@@ -404,6 +404,9 @@ func (a *app) setup(ask bool, ready string) error {
 			fmt.Printf("! VS Code not changed: %v\n  Add '%s' to terminal.integrated.fontFamily yourself.\n", err, family)
 		}
 	}
+	if err := a.refreshAutoCopy(); err != nil {
+		fmt.Printf("! Automatic copy not updated: %v\n", err)
+	}
 	if err := a.addNeovim(); err != nil {
 		fmt.Printf("! Neovim plugin not installed: %v\n", err)
 	}
@@ -463,6 +466,9 @@ func (a *app) uninstall(ask bool) error {
 	}
 	if _, err := editFile(vscodeSettings(a.home), removeVSCodeFont); err != nil {
 		fmt.Println("! VS Code not changed:", err)
+	}
+	if err := a.autoCopyOff(); err != nil {
+		fmt.Println("! Automatic copy not removed:", err)
 	}
 	if err := a.removeNeovim(); err != nil {
 		fmt.Println("! Neovim plugin not removed:", err)
