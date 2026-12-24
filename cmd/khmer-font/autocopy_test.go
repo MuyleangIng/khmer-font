@@ -76,22 +76,47 @@ func TestAgentIsValidXML(t *testing.T) {
 }
 
 func TestWatchClipboard(t *testing.T) {
-	khmerText := "សួស្តី"
-	pieces := string(khmer.Pieces([]rune(khmerText)[:1])) + string(khmer.Pieces([]rune(khmerText)[1:]))
-	reads := []string{"hello", khmer.Decode(pieces), pieces, ""}
-	var wrote []string
-	tick := make(chan time.Time, len(reads))
-	for range reads {
+	pieces := string(khmer.Pieces([]rune("សួ"))) + string(khmer.Pieces([]rune("ស្តី")))
+	symbol := "\U00100202" // square.and.arrow.up in Apple's SF Symbols
+	steps := []struct{ app, copied, want string }{
+		{"terminal", "hello", "hello"},
+		{"terminal", pieces, "សួស្តី"},
+		{"terminal", "", "សួស្តី"}, // nothing new was copied
+		{"terminal", pieces, "សួស្តី"},
+		{"browser", "", "សួស្តី"},
+		{"browser", symbol, symbol},
+		{"terminal", "", symbol}, // still there after going back to the terminal
+		{"terminal", "x", "x"},
+		{"browser", pieces, "សួស្តី"}, // copied in the terminal, then changed the app at once
+		{"browser", "y", "y"},
+		{"browser", pieces, pieces},
+	}
+	board, writes, n := "", 0, -1
+	check := func() {
+		if n >= 0 && board != steps[n].want {
+			t.Errorf("step %d: the clipboard holds %q, want %q", n, board, steps[n].want)
+		}
+	}
+	tick := make(chan time.Time, len(steps))
+	for range steps {
 		tick <- time.Time{}
 	}
 	close(tick)
-	watchClipboard(func() (string, error) {
-		s := reads[0]
-		reads = reads[1:]
-		return s, nil
-	}, func(s string) error { wrote = append(wrote, s); return nil }, tick)
-	if len(wrote) != 1 || wrote[0] != khmer.Decode(pieces) {
-		t.Errorf("wrote %q, want only the repaired text once", wrote)
+	watchClipboard(clipboard{
+		read:  func() (string, error) { return board, nil },
+		write: func(s string) error { board = s; writes++; return nil },
+		front: func() string { // the first call of each round
+			check()
+			if n++; steps[n].copied != "" {
+				board = steps[n].copied
+			}
+			return steps[n].app
+		},
+		terminal: func(app string) bool { return app == "terminal" },
+	}, tick)
+	check()
+	if writes != 3 {
+		t.Errorf("wrote %d times, want 3", writes)
 	}
 }
 

@@ -32,11 +32,19 @@ func TestTerminalSeesTheShell(t *testing.T) {
 			c.Close()
 		}
 	}()
+	ready := make(chan bool, 1)
 	go func() {
-		buf := make([]byte, 4096)
+		buf, shown := make([]byte, 4096), ""
 		for {
-			if _, err := c.Read(buf); err != nil {
+			n, err := c.Read(buf)
+			if err != nil {
 				return
+			}
+			if shown += string(buf[:n]); strings.Contains(shown, "$") {
+				select {
+				case ready <- true:
+				default:
+				}
 			}
 		}
 	}()
@@ -63,6 +71,11 @@ func TestTerminalSeesTheShell(t *testing.T) {
 		t.Fatalf("the window shows %q, want %q", got, want)
 	}
 	expect("bash khmer-font")
+	select { // a slow computer needs a moment until the shell can read what is typed
+	case <-ready:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the shell shows no prompt")
+	}
 	c.Write([]byte("sleep 3\r"))
 	expect("bash khmer-font sleep")
 	expect("bash khmer-font")

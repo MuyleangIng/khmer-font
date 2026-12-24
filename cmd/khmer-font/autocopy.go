@@ -55,7 +55,7 @@ func (a *app) autoCopyOn() bool {
 
 func (a *app) copyCommand(args []string) error {
 	if len(args) == 1 && args[0] == "--watch" { // started by the Mac, see agentFile
-		watchClipboard(readClipboard, writeClipboard, time.Tick(500*time.Millisecond))
+		watchClipboard(clipboard{readClipboard, writeClipboard, frontApp, isTerminalApp}, time.Tick(500*time.Millisecond))
 		return nil
 	}
 	word := "status"
@@ -210,16 +210,52 @@ func (a *app) startAgent() error {
 	return err
 }
 
-// watchClipboard repairs copied Khmer until tick is closed. It writes only when the
-// clipboard holds pieces, so other copies are never touched.
-func watchClipboard(read func() (string, error), write func(string) error, tick <-chan time.Time) {
+// clipboard is what watchClipboard needs from the system.
+type clipboard struct {
+	read     func() (string, error)
+	write    func(string) error
+	front    func() string // the app in front, as a name for terminal
+	terminal func(app string) bool
+}
+
+// watchClipboard repairs copied Khmer until tick is closed. It writes only when a terminal
+// put pieces on the clipboard: Apple's SF Symbols are the same characters in other apps.
+func watchClipboard(c clipboard, tick <-chan time.Time) {
+	last, before := "", ""
 	for range tick {
-		text, err := read()
-		if err != nil {
-			continue
+		app := c.front()
+		if text, err := c.read(); err == nil && text != last {
+			last = text
+			// Who copies and changes the app at once is in the next app already.
+			if fixed := khmer.Decode(text); fixed != text && (c.terminal(app) || c.terminal(before)) {
+				if c.write(fixed) == nil {
+					last = fixed
+				}
+			}
 		}
-		if fixed := khmer.Decode(text); fixed != text {
-			write(fixed)
-		}
+		before = app
 	}
+}
+
+// frontApp asks the Mac for the app in front. The answer is only a number for isTerminalApp.
+func frontApp() string {
+	out, _ := exec.Command("lsappinfo", "front").Output()
+	return strings.TrimSpace(string(out))
+}
+
+func isTerminalApp(app string) bool {
+	if app == "" {
+		return false
+	}
+	out, _ := exec.Command("lsappinfo", "info", "-only", "bundleid", app).Output()
+	_, id, _ := strings.Cut(strings.TrimSpace(string(out)), "=")
+	return slices.Contains(terminalApps, strings.Trim(id, `"`))
+}
+
+// terminalApps are terminals, and editors with a terminal inside.
+var terminalApps = []string{
+	"com.apple.Terminal", "com.googlecode.iterm2", "net.kovidgoyal.kitty", "com.mitchellh.ghostty",
+	"com.github.wez.wezterm", "org.alacritty", "dev.warp.Warp-Stable", "co.zeit.hyper", "org.tabby",
+	"com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92",
+	"com.google.antigravity", "dev.zed.Zed",
 }

@@ -144,7 +144,7 @@ On GNOME a small extension does this. Each selection in a terminal replaces what
 before, English too. In other apps selecting works as before.
 
 On a Mac a small background program looks at the clipboard twice a second and writes to it
-only when it holds khmer-font's pieces. macOS may ask you to allow it to read the clipboard.
+only when a terminal, or an editor with a terminal inside, put khmer-font's pieces there. macOS may ask you to allow it to read the clipboard.
 
 `khmer-font uninstall` removes both. The Mac program is tested on GitHub's Mac machines, but
 nobody has tried it in a terminal on a Mac yet.
@@ -223,7 +223,8 @@ git push origin v0.2.0
 Made by [Ing Muyleang](https://github.com/MuyleangIng), with thanks to everyone who helps:
 
 - [hu13](https://github.com/hu13): much faster output of long Khmer text
-- [linhcheu](https://github.com/linhcheu): folders of new tabs on Linux, copying real Khmer in kitty
+- [linhcheu](https://github.com/linhcheu): folders of new tabs on Linux, copying real Khmer in kitty and,
+  without an extra step, on GNOME and Mac
 - [SongUylong](https://github.com/SongUylong): Khmer in Neovim
 
 ## License

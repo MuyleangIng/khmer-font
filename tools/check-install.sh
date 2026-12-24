@@ -29,13 +29,32 @@ grep -q "khmer-font' start" "$HOME/$rc"
 "$kf" update | grep newest
 "$kf" status | grep 'Battambang'
 if [ "$(uname -s)" = Linux ] && command -v fc-list >/dev/null; then fc-list | grep 'Khmer Cells'; fi
-if [ "$(uname -s)" = Darwin ]; then # the background program repairs what is copied
+if [ "$(uname -s)" = Darwin ] && [ -n "${CI:-}" ]; then # changes the clipboard: only on test machines
   "$kf" copy --auto on
+  export LC_ALL=en_US.UTF-8
   piece=$(printf '\364\200\200\200') # U+100000, the first of khmer-font's characters
-  printf %s "$piece" | LC_ALL=en_US.UTF-8 pbcopy
+  sleep 2
+  printf %s "$piece" | pbcopy
   sleep 3
-  [ "$(LC_ALL=en_US.UTF-8 pbpaste)" = "$(printf %s "$piece" | "$kf" decode)" ]
-  echo "automatic copy repaired the clipboard"
+  [ "$(pbpaste)" = "$piece" ] # not from a terminal: another app's symbol
+  app=$(mktemp -d)/Stand-in.app # looks like kitty to the system
+  osacompile -o "$app" -e 'display dialog "khmer-font test" giving up after 60'
+  plutil -replace CFBundleIdentifier -string net.kovidgoyal.kitty "$app/Contents/Info.plist"
+  codesign --force -s - "$app" 2>/dev/null
+  pkill -x UserNotificationCenter || true # a question about this script's own web server, it stays in front
+  open "$app"
+  tries=0
+  until lsappinfo info -only bundleid "$(lsappinfo front)" | grep -q kitty; do
+    tries=$((tries + 1))
+    [ $tries -lt 30 ] || { echo "the test app did not come to the front"; lsappinfo info "$(lsappinfo front)"; lsappinfo list | grep -i -A4 stand-in; exit 1; }
+    sleep 1
+  done
+  printf x | pbcopy
+  sleep 2
+  printf %s "$piece" | pbcopy
+  sleep 3
+  [ "$(pbpaste)" = "$(printf %s "$piece" | "$kf" decode)" ]
+  echo "automatic copy repaired what a terminal copied, and nothing else"
 fi
 "$kf" uninstall --yes
 test ! -e "$HOME/Library/LaunchAgents/io.github.muyleanging.khmer-font.copy.plist"

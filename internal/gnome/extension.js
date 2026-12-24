@@ -40,10 +40,13 @@ export default class KhmerCopy extends Extension {
         this._selection = this._clipboard = this._cancel = null;
     }
 
+    _inTerminal() {
+        return TERMINALS.test(global.display.focus_window?.get_wm_class() ?? '');
+    }
+
     // Something was selected: copy it once the mouse button is up.
     _selected() {
-        const window = global.display.focus_window;
-        if (!TERMINALS.test(window?.get_wm_class() ?? ''))
+        if (!this._inTerminal())
             return;
         if (this._timer)
             GLib.source_remove(this._timer);
@@ -55,23 +58,28 @@ export default class KhmerCopy extends Extension {
             const ticket = ++this._latest;
             this._clipboard.get_text(St.ClipboardType.PRIMARY, (_clipboard, text) => {
                 if (text?.trim())
-                    this._put(text, ticket);
+                    this._put(text, ticket, true);
             });
             return GLib.SOURCE_REMOVE;
         });
     }
 
-    // Something was copied, by any app: repair it if it holds pieces.
+    // Something was copied in a terminal: repair it if it holds pieces. Other apps use the
+    // same characters for symbols of their own.
     _copied() {
         const ticket = ++this._latest;
+        if (!this._inTerminal())
+            return;
         this._clipboard?.get_text(St.ClipboardType.CLIPBOARD, (_clipboard, text) => {
             if (text && PIECES.test(text))
-                this._put(text, ticket);
+                this._put(text, ticket, false);
         });
     }
 
-    // Put text on the clipboard, unless something newer arrived in the meantime.
-    _put(text, ticket) {
+    // Put text on the clipboard, unless something newer arrived in the meantime. What is
+    // already on the clipboard (selected is false) is only written again when the repair
+    // changed it: writing makes GNOME call _copied, so it would go on forever.
+    _put(text, ticket, selected) {
         const set = value => {
             if (ticket === this._latest)
                 this._clipboard?.set_text(St.ClipboardType.CLIPBOARD, value);
@@ -88,7 +96,7 @@ export default class KhmerCopy extends Extension {
             decode.communicate_utf8_async(text, this._cancel, (process, result) => {
                 try {
                     const [, out] = process.communicate_utf8_finish(result);
-                    if (process.get_successful())
+                    if (process.get_successful() && (selected || out !== text))
                         set(out);
                 } catch (error) {
                     if (!error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
