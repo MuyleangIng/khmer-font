@@ -96,6 +96,6 @@ extension._show();
 if (shown !== 1 || held !== 1)
     throw new Error(`two messages in a row: ${shown} on screen, ${held} holds, want 1 and 1`);
 extension.disable();
-finish();
-if (shown !== 0 || held !== 0)
+if (shown !== 0 || held !== 0) // checked before the timers run, which would hide it too
     throw new Error(`after switching off: ${shown} on screen, ${held} holds`);
+finish();

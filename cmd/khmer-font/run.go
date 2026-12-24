@@ -120,12 +120,13 @@ func run(args []string) (int, error) {
 	go func() {
 		buf := make([]byte, 32<<10)
 		var rest []byte
+		var paste khmer.Decoder
 		for {
 			n, err := readKeys(buf)
 			if n > 0 {
 				mu.Lock()
 				var data []byte
-				data, rest = translateInput(append(rest, buf[:n]...), s)
+				data, rest = translateInput(append(rest, buf[:n]...), s, &paste)
 				mu.Unlock()
 				inner.Write(data)
 			}
@@ -228,7 +229,7 @@ var mouse = regexp.MustCompile(`\x1b\[<(\d+);(\d+);(\d+)([Mm])`)
 
 // translateInput repairs pasted pieces and moves mouse clicks to the program's columns.
 // It returns an unfinished character at the end so it can join the next read.
-func translateInput(data []byte, s *screen.Screen) (ready, rest []byte) {
+func translateInput(data []byte, s *screen.Screen, paste *khmer.Decoder) (ready, rest []byte) {
 	for i := 1; i <= 3 && i <= len(data); i++ {
 		if b := data[len(data)-i]; utf8.RuneStart(b) {
 			if b >= 0xC0 && !utf8.FullRune(data[len(data)-i:]) {
@@ -239,7 +240,9 @@ func translateInput(data []byte, s *screen.Screen) (ready, rest []byte) {
 		}
 	}
 	if bytes.IndexByte(data, 0xF4) >= 0 {
-		data = []byte(khmer.Decode(string(data)))
+		data = []byte(paste.Decode(string(data)))
+	} else if len(data) > 0 {
+		*paste = khmer.Decoder{} // other input came in between
 	}
 	return mouse.ReplaceAllFunc(data, func(m []byte) []byte {
 		p := mouse.FindSubmatch(m)

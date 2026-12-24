@@ -157,3 +157,36 @@ func TestTurningOnUndoesSwitchedOff(t *testing.T) {
 		t.Errorf("still switched off:\n%s", log)
 	}
 }
+
+// What the GNOME extension, the kitty shortcut and a paste use must keep a cut letter.
+func TestCutLetterIsKept(t *testing.T) {
+	cut := string(khmer.Pieces([]rune("សួ"))[1:])
+
+	var d khmer.Decoder
+	if got, _ := translateInput([]byte(cut), nil, &d); string(got) != "សួ" {
+		t.Errorf("paste: got %q", got)
+	}
+
+	file := filepath.Join(t.TempDir(), "in")
+	if err := os.WriteFile(file, []byte(cut), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldIn, oldOut := os.Stdin, os.Stdout
+	os.Stdin, os.Stdout = in, write
+	err = decode()
+	os.Stdin, os.Stdout = oldIn, oldOut
+	write.Close()
+	out, _ := io.ReadAll(read)
+	if err != nil || string(out) != "សួ" {
+		t.Errorf("decode: got %q, %v", out, err)
+	}
+}
