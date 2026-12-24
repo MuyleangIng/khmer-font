@@ -151,6 +151,14 @@ func (a *app) writeExtension() error {
 // enableExtension edits GNOME's list directly: "gnome-extensions enable" refuses an
 // extension that the running GNOME has not seen yet.
 func enableExtension(on bool) error {
+	if on { // GNOME's list of switched off extensions wins over the list of those switched on
+		if out, err := exec.Command("gsettings", "get", "org.gnome.shell", "disabled-extensions").Output(); err == nil && strings.Contains(string(out), "'"+gnome.UUID+"'") {
+			list := editExtensions(string(out), gnome.UUID, false)
+			if err := exec.Command("gsettings", "set", "org.gnome.shell", "disabled-extensions", list).Run(); err != nil {
+				return err
+			}
+		}
+	}
 	out, err := exec.Command("gsettings", "get", "org.gnome.shell", "enabled-extensions").Output()
 	if err != nil {
 		return err
@@ -227,7 +235,7 @@ func watchClipboard(c clipboard, tick <-chan time.Time) {
 		if text, err := c.read(); err == nil && text != last {
 			last = text
 			// Who copies and changes the app at once is in the next app already.
-			if fixed := khmer.Decode(text); fixed != text && (c.terminal(app) || c.terminal(before)) {
+			if fixed := khmer.DecodeCopied(text); fixed != text && (c.terminal(app) || c.terminal(before)) {
 				if c.write(fixed) == nil {
 					last = fixed
 				}

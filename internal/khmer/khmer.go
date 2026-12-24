@@ -169,7 +169,8 @@ func IsPiece(text string) bool {
 	return i >= 0 && i < len(origin)
 }
 
-// Decode turns pieces back into normal Khmer and leaves other text alone.
+// Decode turns pieces back into normal Khmer and leaves other text alone. A later column of a
+// wide group gives nothing, so that reading a screen column by column gives each group once.
 func Decode(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -178,6 +179,30 @@ func Decode(s string) string {
 		} else {
 			b.WriteRune(r)
 		}
+	}
+	return b.String()
+}
+
+// DecodeCopied is Decode for copied text. A mouse selection can start on a later column of a
+// wide group, and the group must not get lost.
+func DecodeCopied(s string) string {
+	var b strings.Builder
+	before := -1 // the number of the previous piece
+	for _, r := range s {
+		i := int(r) - First
+		if i < 0 || i >= len(origin) {
+			before = -1
+			b.WriteRune(r)
+			continue
+		}
+		start := i
+		for origin[start] == "" {
+			start--
+		}
+		if start == i || before != i-1 {
+			b.WriteString(origin[start])
+		}
+		before = i
 	}
 	return b.String()
 }

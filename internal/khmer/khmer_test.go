@@ -57,3 +57,22 @@ func TestMaxColumns(t *testing.T) {
 		}
 	}
 }
+
+// A selection can start on a later column of a letter group: the group must not be lost.
+func TestDecodeFromALaterColumn(t *testing.T) {
+	group := Pieces([]rune("សួ"))
+	if len(group) < 2 {
+		t.Fatalf("want a wide group, got %d columns", len(group))
+	}
+	whole := DecodeCopied(string(group))
+	for from := 1; from < len(group); from++ {
+		cut := string(group[from:])
+		want := DecodeCopied(string(group))
+		if got := DecodeCopied(cut); got != want {
+			t.Errorf("from column %d: got %q, want %q", from, got, want)
+		}
+		if got := DecodeCopied("a " + cut + " " + string(group)); got != "a "+whole+" "+whole {
+			t.Errorf("from column %d in a line: got %q", from, got)
+		}
+	}
+}

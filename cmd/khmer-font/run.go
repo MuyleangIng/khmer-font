@@ -255,7 +255,7 @@ func fixClipboard() error {
 	if err != nil {
 		return fmt.Errorf("cannot read the clipboard: %w", err)
 	}
-	fixed := khmer.Decode(text)
+	fixed := khmer.DecodeCopied(text)
 	if fixed == text {
 		fmt.Println("Nothing to repair in the clipboard.")
 		return nil

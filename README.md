@@ -138,7 +138,7 @@ khmer-font copy --auto on    # off, status
 
 | Where | What happens |
 | --- | --- |
-| GNOME (tried with Ptyxis and kitty on GNOME 51) | select text in a terminal and it is copied, as normal Khmer. Log out and in once after turning it on |
+| GNOME (tried with Ptyxis and kitty on GNOME 51) | select text in a terminal and it is copied, as normal Khmer, and "Copied" appears for a moment. Log out and in once after turning it on |
 | Mac, iTerm2, kitty or Ghostty with their copy-on-select setting | select text and paste normal Khmer |
 | Mac, macOS Terminal | select, press Cmd+C, and paste normal Khmer |
 
