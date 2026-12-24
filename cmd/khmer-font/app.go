@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -431,6 +432,9 @@ func (a *app) setup(ask bool, ready string) error {
 	if err := a.autostart(a.On); err != nil {
 		return err
 	}
+	if ask {
+		a.offerAutoCopy()
+	}
 	news := ""
 	if ready != readyText {
 		news = "https://github.com/MuyleangIng/khmer-font/releases/tag/v" + version
@@ -573,6 +577,7 @@ func (a *app) status() {
 	}
 	fmt.Printf("khmer-font %s\nfont:      %s (%s)\nsize:      %s\nautomatic: %t\nin here:   %t\n",
 		version, a.Font, where, a.Size, a.On, inside())
+	fmt.Println("auto copy:", copyState(autoCopySystem(runtime.GOOS, os.Getenv("XDG_CURRENT_DESKTOP")), a.autoCopyOn(), output))
 	if n := a.own(); len(n) > 0 {
 		slices.Sort(n)
 		fmt.Println("your fonts:", strings.Join(n, ", "))
