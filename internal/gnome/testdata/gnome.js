@@ -40,13 +40,27 @@ const GLib = {
 };
 const logError = error => { throw error; };
 const global = {get_pointer: () => [0, 0, 0], display: {
-    get focus_window() { return {get_wm_class: () => app}; },
+    get focus_window() { return {get_wm_class: () => app, get_monitor: () => 0}; },
     get_selection: () => ({connect: (_name, f) => (changed = f, 1), disconnect() {}}),
 }};
 
+// The "Copied" message: count how often it appears.
+let said = 0, shown = 0, held = 0; // labels on screen, and fullscreen holds
+St.Label = class {
+    get_preferred_width() { return [0, 80]; }
+    get_preferred_height() { return [0, 30]; }
+    set_position() {}
+    ease({onComplete}) { if (onComplete) later(onComplete); }
+    destroy() { shown--; }
+};
+const Main = {uiGroup: {add_child: () => { said++; shown++; }}, layoutManager: {monitors: [{x: 0, y: 0, width: 800, height: 600}]}};
+global.display.get_current_monitor = () => 0;
+global.compositor = {disable_unredirect: () => held++, enable_unredirect: () => held--};
+
 // EXTENSION
 
-new KhmerCopy().enable();
+const extension = new KhmerCopy();
+extension.enable();
 const cases = [ // app, where the text goes, the text, what the clipboard must hold
     ['kitty', PRIMARY, 'hi', 'hi'],
     ['kitty', PRIMARY, '\u{100000}', '\u1780'],
@@ -62,10 +76,26 @@ for (const [i, [name, type, text, want]] of cases.entries()) {
     finish();
     app = name;
     starts = 0;
+    said = 0;
     own(type, text);
     finish();
+    const copied = name === 'kitty' && type === PRIMARY ? 1 : 0; // only a selection is announced
+    if (said !== copied) {
+        console.log(`case ${i}: "Copied" appeared ${said} times, want ${copied}`);
+        process.exitCode = 1;
+    }
     if (board[CLIPBOARD] !== want) {
         console.log(`case ${i}: the clipboard holds ${JSON.stringify(board[CLIPBOARD])}, want ${JSON.stringify(want)}`);
         process.exitCode = 1;
     }
 }
+
+// Switching the extension off while the message shows must leave nothing behind.
+extension._show();
+extension._show();
+if (shown !== 1 || held !== 1)
+    throw new Error(`two messages in a row: ${shown} on screen, ${held} holds, want 1 and 1`);
+extension.disable();
+if (shown !== 0 || held !== 0) // checked before the timers run, which would hide it too
+    throw new Error(`after switching off: ${shown} on screen, ${held} holds`);
+finish();

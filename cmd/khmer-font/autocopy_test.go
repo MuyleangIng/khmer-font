@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -134,5 +135,58 @@ func TestAutoCopyOffRemovesTheExtension(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(filepath.Join(a.extensionDir(), "x"))); !os.IsNotExist(err) {
 		t.Error("the extension folder is still there")
+	}
+}
+
+func TestTurningOnUndoesSwitchedOff(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script in place of gsettings")
+	}
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	script := "#!/bin/sh\necho \"$@\" >> '" + calls + "'\n[ $1 = get ] && echo \"['a', '" + gnome.UUID + "']\"\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(dir, "gsettings"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	if err := enableExtension(true); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := os.ReadFile(calls)
+	if !strings.Contains(string(log), "set org.gnome.shell disabled-extensions ['a']") {
+		t.Errorf("still switched off:\n%s", log)
+	}
+}
+
+// What the GNOME extension, the kitty shortcut and a paste use must keep a cut letter.
+func TestCutLetterIsKept(t *testing.T) {
+	cut := string(khmer.Pieces([]rune("សួ"))[1:])
+
+	var d khmer.Decoder
+	if got, _ := translateInput([]byte(cut), nil, &d); string(got) != "សួ" {
+		t.Errorf("paste: got %q", got)
+	}
+
+	file := filepath.Join(t.TempDir(), "in")
+	if err := os.WriteFile(file, []byte(cut), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldIn, oldOut := os.Stdin, os.Stdout
+	os.Stdin, os.Stdout = in, write
+	err = decode()
+	os.Stdin, os.Stdout = oldIn, oldOut
+	write.Close()
+	out, _ := io.ReadAll(read)
+	if err != nil || string(out) != "សួ" {
+		t.Errorf("decode: got %q, %v", out, err)
 	}
 }

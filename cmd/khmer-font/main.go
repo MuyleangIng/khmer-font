@@ -136,7 +136,7 @@ func decode() error {
 	defer out.Flush()
 	for {
 		line, err := in.ReadString('\n')
-		out.WriteString(khmer.Decode(line))
+		out.WriteString(khmer.DecodeCopied(line))
 		if err == io.EOF {
 			return nil
 		} else if err != nil {

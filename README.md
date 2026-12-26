@@ -125,7 +125,7 @@ cause that question. It still comes when something else is running, so no work i
 | macOS Terminal | khmer-font and your shell are added to the programs it may close without asking; it still asks when something else runs |
 | VS Code | the font is added to `terminal.integrated.fontFamily` |
 | Neovim | `site/plugin/khmer-font.lua` in its data folder, usually `~/.local/share/nvim` |
-| Automatic copy, only after `copy --auto on` | Mac: a launch agent in `~/Library/LaunchAgents`. GNOME: an extension in `~/.local/share/gnome-shell/extensions`, and its name in the list of extensions that are on |
+| Automatic copy, only after `copy --auto on` | Mac: a launch agent in `~/Library/LaunchAgents`. GNOME: an extension in `~/.local/share/gnome-shell/extensions`, and its name in the list of extensions that are on (taken off the list of those switched off) |
 
 The first version of every changed settings file is kept as `<file>.before-khmer-font`.
 `khmer-font uninstall` undoes all of it.
@@ -138,7 +138,7 @@ khmer-font copy --auto on    # off, status
 
 | Where | What happens |
 | --- | --- |
-| GNOME (tried with Ptyxis and kitty on GNOME 51) | select text in a terminal and it is copied, as normal Khmer. Log out and in once after turning it on |
+| GNOME (tried with Ptyxis and kitty on GNOME 51) | select text in a terminal and it is copied, as normal Khmer, and "Copied" appears for a moment. Log out and in once after turning it on |
 | Mac, iTerm2, kitty or Ghostty with their copy-on-select setting | select text and paste normal Khmer |
 | Mac, macOS Terminal | select, press Cmd+C, and paste normal Khmer |
 
@@ -150,8 +150,8 @@ only when a terminal, or an editor with a terminal inside, put khmer-font's piec
 macOS may ask you to allow it to read the clipboard.
 
 `khmer-font uninstall` removes both. The Mac program is tested on GitHub's Mac machines, but
-nobody has tried it in a terminal on a Mac yet. The GNOME extension was tried on a real
-desktop before its last change; that change is only tested with a stand-in for GNOME. Tell us
+nobody has tried it in a terminal on a Mac yet. The GNOME extension was tried with Ptyxis and
+kitty in a separate GNOME 51 session without a screen, with simulated mouse drags. Tell us
 how it works for you.
 
 ### Copy real Khmer in kitty
