@@ -136,6 +136,9 @@ The first version of every changed settings file is kept as `<file>.before-khmer
 khmer-font copy --auto on    # off, status
 ```
 
+Setup asks whether to turn it on. `khmer-font status` shows whether it works, and what to do
+when it does not.
+
 | Where | What happens |
 | --- | --- |
 | GNOME (tried with Ptyxis and kitty on GNOME 51) | select text in a terminal and it is copied, as normal Khmer, and "Copied" appears for a moment. Log out and in once after turning it on |
