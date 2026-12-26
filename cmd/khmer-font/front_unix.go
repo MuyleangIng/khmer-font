@@ -25,7 +25,11 @@ type front struct {
 	busy   bool
 	hidden bool
 	guard  *guard
+	name   string // the program the guard shows
 }
+
+// unknownProgram stands for a program whose name cannot be read.
+const unknownProgram = "khmer-font-busy"
 
 // newFront finds out where we are. begin must follow once the inner shell runs.
 func newFront() *front {
@@ -69,11 +73,11 @@ func (f *front) show(busy bool, program func() string) {
 	}
 	f.busy = busy
 	if f.hidden {
-		name := ""
+		f.name = ""
 		if busy {
-			name = program()
+			f.name = program()
 		}
-		f.guard.show(name)
+		f.guard.show(f.name)
 		return
 	}
 	group := f.shell
@@ -81,6 +85,19 @@ func (f *front) show(busy bool, program func() string) {
 		group = 0 // a new group of our own
 	}
 	f.join(group)
+}
+
+// follow looks again which program runs. One that just started still has the name of the
+// shell, and "a; b" starts another one without a prompt in between.
+func (f *front) follow(program func() string) {
+	if !f.hidden || !f.busy {
+		return
+	}
+	// The name is unknown when the first program of "a | b" has ended: keep it then.
+	if name := program(); name != f.name && name != unknownProgram {
+		f.name = name
+		f.guard.show(name)
+	}
 }
 
 func (f *front) join(group int) bool {

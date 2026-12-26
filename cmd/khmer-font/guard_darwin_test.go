@@ -79,6 +79,11 @@ func TestTerminalSeesTheShell(t *testing.T) {
 	c.Write([]byte("sleep 3\r"))
 	expect("bash khmer-font sleep")
 	expect("bash khmer-font")
+	c.Write([]byte("sleep 2; yes >/dev/null\r")) // the second one starts without a prompt between
+	expect("bash khmer-font sleep")
+	expect("bash khmer-font yes")
+	c.Write([]byte("\x03"))
+	expect("bash khmer-font")
 	c.Write([]byte("sleep 60\r"))
 	expect("bash khmer-font sleep")
 	c.Hangup() // the window is closed

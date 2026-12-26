@@ -12,3 +12,5 @@ func (*front) show(bool, func() string) {}
 func (c *winChild) program() string { return "" }
 
 func (c *winChild) busy() bool { return false }
+
+func (*front) follow(func() string) {}

@@ -104,6 +104,9 @@ func run(args []string) (int, error) {
 	check := func(prompt bool) {
 		now := !atPrompt || inner.busy()
 		if now == busy && !(prompt && !now) {
+			if now {
+				place.follow(inner.program)
+			}
 			return
 		}
 		busy = now

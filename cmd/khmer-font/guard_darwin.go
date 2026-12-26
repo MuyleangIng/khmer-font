@@ -115,9 +115,9 @@ func putSign(name string) (*exec.Cmd, *os.File) {
 func (c unixChild) program() string {
 	group, err := unix.IoctlGetInt(int(c.File.Fd()), unix.TIOCGPGRP)
 	if err != nil {
-		return ""
+		return unknownProgram
 	}
-	name := "khmer-font-busy"
+	name := unknownProgram
 	if p, err := unix.SysctlKinfoProc("kern.proc.pid", group); err == nil {
 		if n := unix.ByteSliceToString(p.Proc.P_comm[:]); n != "" {
 			name = n
