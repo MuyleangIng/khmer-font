@@ -423,10 +423,9 @@ func (a *app) setup(ask bool, ready string) error {
 			start = 1
 		}
 		i, err := choose("Join Khmer in every new terminal window?", start, "Yes", "No, I will type: khmer-font run")
-		if err != nil {
+		if a.On, err = joinChoice(i, err, a.On); err != nil {
 			return err
 		}
-		a.On = i == 0
 	}
 	if err := a.autostart(a.On); err != nil {
 		return err
@@ -437,6 +436,18 @@ func (a *app) setup(ask bool, ready string) error {
 	}
 	showRestart(fmt.Sprintf("%s: %s, size %s", ready, a.Font, a.Size), news)
 	return nil
+}
+
+// joinChoice reads the answer to "join Khmer in every new window?". Esc keeps what was:
+// stopping here would leave khmer-font half installed, without its command in the shell.
+func joinChoice(picked int, err error, now bool) (bool, error) {
+	switch {
+	case err == errStopped:
+		return now, nil
+	case err != nil:
+		return now, err
+	}
+	return picked == 0, nil
 }
 
 func (a *app) autostart(on bool) error {

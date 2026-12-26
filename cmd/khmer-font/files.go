@@ -14,7 +14,7 @@ import (
 
 const family = cells.Family
 
-var vscodeKey = regexp.MustCompile(`(?m)^(\s*"terminal\.integrated\.fontFamily"\s*:\s*")((?:[^"\\]|\\.)*)(")`)
+var vscodeKey = regexp.MustCompile(`("terminal\.integrated\.fontFamily"\s*:\s*")((?:[^"\\]|\\.)*)(")`)
 
 // vscodeDefault is what VS Code uses when nothing is set.
 var vscodeDefault = map[string]string{
@@ -23,8 +23,50 @@ var vscodeDefault = map[string]string{
 	"linux":   "'Droid Sans Mono', monospace",
 }[runtime.GOOS]
 
+// withoutComments blanks the comments and the byte order mark that VS Code allows in its
+// settings. The length stays, so a position in the result is the same position in s.
+func withoutComments(s string) string {
+	b := []byte(s)
+	blank := func(from, to int) {
+		for i := from; i < to; i++ {
+			if b[i] != '\n' && b[i] != '\r' {
+				b[i] = ' '
+			}
+		}
+	}
+	if strings.HasPrefix(s, "\ufeff") {
+		blank(0, len("\ufeff"))
+	}
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] == '"': // a comment sign inside a string is text
+			for i++; i < len(s) && s[i] != '"'; i++ {
+				if s[i] == '\\' {
+					i++
+				}
+			}
+		case strings.HasPrefix(s[i:], "//"):
+			end := len(s)
+			if n := strings.IndexByte(s[i:], '\n'); n >= 0 {
+				end = i + n
+			}
+			blank(i, end)
+			i = end - 1
+		case strings.HasPrefix(s[i:], "/*"):
+			end := len(s)
+			if n := strings.Index(s[i+2:], "*/"); n >= 0 {
+				end = i + 2 + n + 2
+			}
+			blank(i, end)
+			i = end - 1
+		}
+	}
+	return string(b)
+}
+
 func addVSCodeFont(s string) (string, error) {
-	if m := vscodeKey.FindStringSubmatchIndex(s); m != nil {
+	code := withoutComments(s)
+	if m := vscodeKey.FindStringSubmatchIndex(code); m != nil {
 		value := s[m[4]:m[5]]
 		if strings.Contains(value, family) {
 			return s, nil
@@ -34,18 +76,18 @@ func addVSCodeFont(s string) (string, error) {
 		}
 		return s[:m[4]] + value + ", '" + family + "'" + s[m[5]:], nil
 	}
-	if strings.Contains(s, "terminal.integrated.fontFamily") {
+	if strings.Contains(code, "terminal.integrated.fontFamily") {
 		return s, errors.New("its settings file has an unusual form")
 	}
 	line := fmt.Sprintf("\n    \"terminal.integrated.fontFamily\": \"%s, '%s'\"", vscodeDefault, family)
-	if strings.TrimSpace(s) == "" {
+	if strings.TrimSpace(s) == "" || s == "\ufeff" {
 		return "{" + line + "\n}\n", nil
 	}
-	open := strings.IndexByte(s, '{')
-	if open < 0 || strings.TrimSpace(s[:open]) != "" {
+	open := strings.IndexByte(code, '{')
+	if open < 0 || strings.TrimSpace(code[:open]) != "" {
 		return s, errors.New("its settings file has an unusual form")
 	}
-	if strings.TrimSpace(s[open+1:]) != "}" {
+	if strings.TrimSpace(code[open+1:]) != "}" {
 		line += ","
 	}
 	return s[:open+1] + line + s[open+1:], nil
