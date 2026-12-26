@@ -424,8 +424,12 @@ func (a *app) setup(ask bool, ready string) error {
 			start = 1
 		}
 		i, err := choose("Join Khmer in every new terminal window?", start, "Yes", "No, I will type: khmer-font run")
+		stopped := err == errStopped
 		if a.On, err = joinChoice(i, err, a.On); err != nil {
 			return err
+		}
+		if stopped && !a.On {
+			fmt.Println("! Khmer is not joined in new windows. Turn it on with: khmer-font on")
 		}
 	}
 	if err := a.autostart(a.On); err != nil {

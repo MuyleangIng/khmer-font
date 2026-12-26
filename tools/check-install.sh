@@ -31,6 +31,7 @@ grep -q "khmer-font' start" "$HOME/$rc"
 if [ "$(uname -s)" = Linux ] && command -v fc-list >/dev/null; then fc-list | grep 'Khmer Cells'; fi
 if [ "$(uname -s)" = Darwin ] && [ -n "${CI:-}" ]; then # changes the clipboard: only on test machines
   "$kf" copy --auto on
+  "$kf" status | grep '^auto copy: on$'
   export LC_ALL=en_US.UTF-8
   piece=$(printf '\364\200\200\200') # U+100000, the first of khmer-font's characters
   sleep 2
